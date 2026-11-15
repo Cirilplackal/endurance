@@ -1,8 +1,55 @@
-"""Test doubles: a fake database engine and an offline Ollama transport."""
+"""Test doubles: a fake database engine, an offline Ollama transport and fake LLMs."""
 
 from types import TracebackType
 
 import httpx
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from pydantic import BaseModel
+
+from app.llm.provider import LLMOutputError
+
+VALID_MISSION_SPEC_JSON = (
+    '{"objective": "Monitor the fire north of Los Angeles.",'
+    ' "region_bbox": [-119.0, 34.0, -118.0, 35.0],'
+    ' "required_capabilities": ["thermal", "optical"],'
+    ' "priority": "high"}'
+)
+
+
+def fake_chat(*replies: str) -> FakeListChatModel:
+    """Return a chat model that answers with `replies` in order, without a network."""
+    return FakeListChatModel(responses=list(replies))
+
+
+class FakeProvider:
+    """Stands in for an LLMProvider; validates each canned reply against the schema."""
+
+    name = "fake:model"
+
+    def __init__(self, *replies: str) -> None:
+        self._replies = list(replies)
+
+    async def generate_structured[T: BaseModel](
+        self, *, system: str, user: str, schema: type[T]
+    ) -> T:
+        """Return the next canned reply as `schema`, or raise `LLMOutputError`."""
+        raw = self._replies.pop(0)
+        try:
+            return schema.model_validate_json(raw)
+        except ValueError as exc:
+            raise LLMOutputError("invalid output", raw) from exc
+
+
+class FakeClock:
+    """Deterministic clock: each call advances by `step_s` seconds."""
+
+    def __init__(self, step_s: float) -> None:
+        self._step_s = step_s
+        self._now_s = 0.0
+
+    def __call__(self) -> float:
+        self._now_s += self._step_s
+        return self._now_s
 
 
 class FakeConnection:

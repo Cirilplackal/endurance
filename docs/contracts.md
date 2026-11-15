@@ -107,6 +107,12 @@ class SafetyReport(BaseModel):
     issues: list[SafetyIssue]
 ```
 
+`MissionSpec` validation: `objective` is not empty; `region_bbox` longitudes are within
+±180 and latitudes within ±90 with south < north (west may exceed east across the
+antimeridian); `required_capabilities` has at least one entry. `region_bbox` is copied
+from the operator's request, never taken from the LLM
+(`docs/decisions/001-structured-output.md`).
+
 ## 6. REST API
 
 Base URL `http://localhost:8000`. Errors use one shape:
