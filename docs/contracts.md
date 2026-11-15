@@ -20,8 +20,26 @@ as 0–100, timestamps in UTC (ISO 8601). Every simulated record carries `simula
 | `PASS_SEARCH_STEP_MIN` | 0.5 | Pass finder time step |
 | `PASS_SEARCH_WINDOW_MIN` | 1440 | Pass finder window (24 simulated hours) |
 
-Position model: circular orbit defined by inclination, RAAN, period and phase.
-Ground longitude subtracts Earth rotation. See `backend/app/simulation/engine.py`.
+| `SIM_EPOCH` | 2026-01-01T00:00:00Z | Sim time 0 |
+
+Defined once in `backend/app/simulation/constants.py`.
+
+Position model: circular orbit defined by inclination `i`, RAAN, period `T` and phase.
+Ground longitude subtracts Earth rotation. At sim time `t` (minutes), with
+`u = phase + 2π·t / T`:
+
+- `lat = asin(sin i · sin u)`
+- `lon = RAAN + atan2(cos i · sin u, cos u) − 0.25·t`, wrapped into [−180, 180)
+
+A point is in the footprint when its great-circle angle from that position is at most
+`footprint_radius_deg`. See `backend/app/simulation/engine.py`.
+
+Resources: a capture needs battery above `MIN_BATTERY_PCT` and storage below 100; it
+costs the amounts above, and both values stay within 0–100.
+
+Sim clock: `sim minutes = (real UTC seconds since SIM_EPOCH) × SIM_SPEED`, so sim time
+depends only on the real instant and survives a restart. The simulated timestamp of
+sim minute `t` is `SIM_EPOCH + t minutes`. See `backend/app/simulation/clock.py`.
 
 ## 2. Fleet seed
 
