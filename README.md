@@ -7,8 +7,32 @@ simulated satellites to detect and monitor wildfires, under human supervision.
 > telemetry and observations are simulated. It does not control real spacecraft.
 
 ## Status
-Phase 1 is in progress. See `docs/plan.md` for scope and sprints, and the
-[issues](../../issues) for current work.
+Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
+`docs/plan.md`; current work is in the [issues](../../issues).
+
+| Sprint | Goal | Status |
+|---|---|---|
+| 1 — Foundation and fleet simulation | The stack runs and the fleet is simulated | Done |
+| 2 — Globe and fleet view | Satellites orbit a 3D globe | Next |
+| 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Planned |
+| 4 — Mission, agents and approval | Agents plan a mission and wait for approval | Planned |
+| 5 — Execution and capture view | Approved missions execute; captures are shown live | Planned |
+| 6 — Report, audit and demo | Mission report, audit trail and demo | Planned |
+
+### What works today
+- **Local stack:** `docker compose up --build` starts PostgreSQL, the FastAPI backend and a placeholder MCP server, then migrates the database and seeds the fleet.
+- **Fleet simulation:** deterministic satellite positions, sensor footprint test, and battery and storage rules in `backend/app/simulation/`.
+- **API:** `GET /health`, `GET /fleet` and `GET /fleet/{id}`, with `?at=<sim minutes>` for replay. Every response is labelled `"simulated": true`.
+- **Local LLM:** a provider over `ChatOllama` for `qwen3:4b`, with a structured-output test recorded in `docs/decisions/001-structured-output.md`.
+- **Frontend:** the app shell (top bar and icon rail) in the graphite design system.
+- **CI:** lint, type checks, tests and a production build on every push.
+
+Not built yet: the globe, wildfire data, MCP tools, agents, missions and captures.
+
+## Stack
+Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4 · Python 3.14, FastAPI,
+SQLAlchemy, PostgreSQL 18 · LangGraph, LangChain, Ollama (`qwen3:4b`) · MCP Python SDK ·
+Docker Compose. Everything runs locally; no paid service is required.
 
 ## Fleet
 | Satellite | Capability |

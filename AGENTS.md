@@ -78,6 +78,7 @@ docs/              contracts, design-system, plan, log, decisions/
 - Write tests with the code. Run lint, type checks and tests before finishing.
 - A task is done when its acceptance criteria pass and CI is green.
 - Never commit secrets. Add new variables to `.env.example`.
+- Keep `README.md` in sync. Update it in the same pull request whenever a change affects setup, commands, the stack, a visible feature, an API route, the fleet or sprint status. Internal refactors and test-only changes need no README edit.
 
 ## Commands
 Run from the repository root unless a directory is given. Copy `.env.example` to `.env` first.
