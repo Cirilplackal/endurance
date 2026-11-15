@@ -1,0 +1,54 @@
+# Local stack: Postgres, the backend and the satellite-ops MCP server.
+# Ollama is not a service here; it runs on the host at host.docker.internal:11434.
+# Values come from .env (copy .env.example); the defaults below are for local use only.
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-endurance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-endurance}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://endurance:change-me@postgres:5432/endurance}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      LLM_MODEL: ${LLM_MODEL:-qwen3:4b}
+      MCP_SATELLITE_OPS_URL: ${MCP_SATELLITE_OPS_URL:-http://mcp-satellite-ops:8100/mcp}
+      SIM_SPEED: ${SIM_SPEED:-1}
+      FIRMS_MAP_KEY: ${FIRMS_MAP_KEY:-}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "8000:8000"
+    # Lets the container reach the host's Ollama on Linux; Docker Desktop resolves it already.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mcp-satellite-ops:
+    build: ./mcp-servers/satellite-ops
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8100
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "8100:8100"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

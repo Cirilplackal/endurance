@@ -24,4 +24,12 @@ Phase 1 is in progress. See `docs/plan.md` for scope and sprints, and the
 - `docs/design-system.md` — UI design system
 - `docs/plan.md` — Phase 1 plan
 
-Setup instructions are added with the project skeleton (issue #1).
+## Setup
+Needs Docker, Node.js 26 (`.nvmrc`) with pnpm, uv, and Ollama running on the host.
+
+1. Copy `.env.example` to `.env`.
+2. Start Postgres, the backend and the MCP server: `docker compose up --build`.
+3. Check the stack: `curl http://localhost:8000/health` returns `{"db":"ok","ollama":"ok"}`.
+4. Start the frontend: `pnpm --dir frontend install`, then `pnpm --dir frontend dev`, and open `http://localhost:3000`.
+
+Test and lint commands are listed in `AGENTS.md`.
