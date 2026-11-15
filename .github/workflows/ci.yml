@@ -20,6 +20,22 @@ jobs:
     runs-on: ubuntu-latest
     # Minutes. Enforces the "under 5 minutes" budget for the workflow.
     timeout-minutes: 5
+    # Integration tests create and drop the endurance_test database on this server.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: endurance
+          POSTGRES_PASSWORD: change-me
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U endurance"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://endurance:change-me@localhost:5432/endurance_test
     steps:
       - uses: actions/checkout@v7
 

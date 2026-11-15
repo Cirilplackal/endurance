@@ -1,6 +1,7 @@
 """Application settings, read from environment variables and an optional .env file."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,6 +12,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+asyncpg://endurance:change-me@localhost:5432/endurance"
+    # Folder holding satellite_profiles/ and synthetic_incidents/; defaults to the repo's data/.
+    data_dir: Path = Path(__file__).resolve().parents[3] / "data"
     ollama_base_url: str = "http://localhost:11434"
     # Key into app.llm.factory.PROVIDERS; swaps the LLM backend without code changes.
     llm_provider: str = "ollama"
