@@ -1,5 +1,6 @@
-"""Test doubles: a fake database engine, an offline Ollama transport and fake LLMs."""
+"""Test doubles: a fake database engine, an offline Ollama transport, fake LLMs and sim clocks."""
 
+from datetime import timedelta
 from types import TracebackType
 
 import httpx
@@ -7,6 +8,11 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from pydantic import BaseModel
 
 from app.llm.provider import LLMOutputError
+from app.models import Satellite
+from app.schemas.mission import SensorType
+from app.schemas.satellite import SatelliteStatus
+from app.simulation.clock import SimClock, sim_datetime
+from app.simulation.constants import SIM_EPOCH
 
 VALID_MISSION_SPEC_JSON = (
     '{"objective": "Monitor the fire north of Los Angeles.",'
@@ -92,3 +98,31 @@ def ollama_transport(running: bool) -> httpx.MockTransport:
         return httpx.Response(200, json={"models": []})
 
     return httpx.MockTransport(handler)
+
+
+def stepping_sim_clock(step_s: float) -> SimClock:
+    """Return a sim clock at 1 sim minute per second whose real time advances `step_s` per read."""
+    real_clock = FakeClock(step_s)
+    return SimClock(speed=1.0, now=lambda: SIM_EPOCH + timedelta(seconds=real_clock()))
+
+
+def orion(**overrides: object) -> Satellite:
+    """Return an unsaved ORION row as seeded, with any column overridden."""
+    values: dict[str, object] = {
+        "id": 1,
+        "name": "ORION",
+        "callsign": "ORN-01",
+        "capability": "Optical imaging",
+        "sensor_type": SensorType.OPTICAL,
+        "status": SatelliteStatus.AVAILABLE,
+        "inclination_deg": 65.0,
+        "raan_deg": 0.0,
+        "period_min": 95.0,
+        "phase_rad": 0.0,
+        "altitude_km": 526.0,
+        "footprint_radius_deg": 8.0,
+        "battery_pct": 100.0,
+        "storage_pct": 0.0,
+        "updated_at": sim_datetime(0.0),
+    }
+    return Satellite(**(values | overrides))
