@@ -33,3 +33,11 @@ Needs Docker, Node.js 26 (`.nvmrc`) with pnpm, uv, and Ollama running on the hos
 4. Start the frontend: `pnpm --dir frontend install`, then `pnpm --dir frontend dev`, and open `http://localhost:3000`.
 
 Test and lint commands are listed in `AGENTS.md`.
+
+## Continuous integration
+Every push runs `.github/workflows/ci.yml` on GitHub Actions. It has two jobs, each capped at 5 minutes:
+
+- `backend` — `ruff`, `mypy` and `pytest` for `backend/` and `mcp-servers/satellite-ops/`
+- `frontend` — `eslint`, `tsc --noEmit`, `vitest` and `next build`
+
+The default branch is protected: a pull request can merge only when both jobs are green.

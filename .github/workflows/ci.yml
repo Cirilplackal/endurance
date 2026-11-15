@@ -1,0 +1,110 @@
+# Continuous integration: lint, type-check and test the backend, MCP server
+# and frontend on every push. Both jobs are required by branch protection.
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+# A newer push to the same branch supersedes the run in progress,
+# except on the default branch where every commit keeps its result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    # Minutes. Enforces the "under 5 minutes" budget for the workflow.
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      # Python itself comes from uv, which reads the root .python-version.
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/uv.lock
+            mcp-servers/satellite-ops/uv.lock
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Ruff lint (backend)
+        working-directory: backend
+        run: uv run ruff check .
+
+      - name: Ruff format check (backend)
+        working-directory: backend
+        run: uv run ruff format --check .
+
+      - name: Mypy (backend)
+        working-directory: backend
+        run: uv run mypy app tests
+
+      - name: Pytest (backend)
+        working-directory: backend
+        run: uv run pytest
+
+      - name: Install MCP server dependencies
+        working-directory: mcp-servers/satellite-ops
+        run: uv sync --locked
+
+      - name: Ruff lint (MCP server)
+        working-directory: mcp-servers/satellite-ops
+        run: uv run ruff check .
+
+      - name: Ruff format check (MCP server)
+        working-directory: mcp-servers/satellite-ops
+        run: uv run ruff format --check .
+
+      - name: Mypy (MCP server)
+        working-directory: mcp-servers/satellite-ops
+        run: uv run mypy server.py tests
+
+      - name: Pytest (MCP server)
+        working-directory: mcp-servers/satellite-ops
+        run: uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    # Minutes. Enforces the "under 5 minutes" budget for the workflow.
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # pnpm version comes from "packageManager" in frontend/package.json.
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: ESLint
+        run: pnpm lint
+
+      - name: TypeScript
+        run: pnpm typecheck
+
+      - name: Vitest
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
