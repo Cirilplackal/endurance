@@ -40,4 +40,4 @@ Every push runs `.github/workflows/ci.yml` on GitHub Actions. It has two jobs, e
 - `backend` — `ruff`, `mypy` and `pytest` for `backend/` and `mcp-servers/satellite-ops/`
 - `frontend` — `eslint`, `tsc --noEmit`, `vitest` and `next build`
 
-The default branch is protected: a pull request can merge only when both jobs are green.
+Merge a pull request only when both jobs are green.
