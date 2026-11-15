@@ -1,0 +1,154 @@
+# Contracts
+
+The fixed interfaces for Phase 1. Code is built to this file. If a contract has to
+change, change this file in the same pull request.
+
+Conventions: angles in degrees, sim time in minutes since the sim epoch, percentages
+as 0–100, timestamps in UTC (ISO 8601). Every simulated record carries `simulated: true`.
+
+## 1. Simulation constants
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `EARTH_ROTATION_DEG_PER_MIN` | 0.25 | 360° per 24 h |
+| `FOOTPRINT_RADIUS_DEG` | 8 | Default sensor footprint, angular radius |
+| `CAPTURE_BATTERY_COST_PCT` | 3 | Battery used per capture |
+| `CAPTURE_STORAGE_COST_PCT` | 5 | Storage used per capture |
+| `RECHARGE_PCT_PER_MIN` | 0.04 | Battery recharge rate |
+| `MIN_BATTERY_PCT` | 10 | No capture at or below this level |
+| `CAPTURE_COOLDOWN_MIN` | 30 | Per satellite and hotspot |
+| `PASS_SEARCH_STEP_MIN` | 0.5 | Pass finder time step |
+| `PASS_SEARCH_WINDOW_MIN` | 1440 | Pass finder window (24 simulated hours) |
+
+Position model: circular orbit defined by inclination, RAAN, period and phase.
+Ground longitude subtracts Earth rotation. See `backend/app/simulation/engine.py`.
+
+## 2. Fleet seed
+
+| ID | Name | Callsign | Capability | Sensor | Inclination | RAAN | Period | Phase |
+|---|---|---|---|---|---|---|---|---|
+| 1 | ORION | ORN-01 | Optical imaging | `optical` | 65 | 0 | 95 | 0 |
+| 2 | TARS | TRS-02 | Radar (SAR) | `radar` | 72 | 45 | 98 | 1.6 |
+| 3 | PEGASUS | PGS-03 | Thermal imaging | `thermal` | 60 | 90 | 92 | 3.1 |
+| 4 | OBLIVION | OBL-04 | Weather | `weather` | 78 | 135 | 101 | 4.7 |
+
+All start at 100% battery, 0% storage, status `available`.
+
+## 3. Enums
+
+- `sensor_type`: `optical`, `radar`, `thermal`, `weather`
+- `satellite_status`: `available`, `tasked`, `offline`
+- `mission_status`: `draft`, `planning`, `awaiting_approval`, `executing`, `completed`, `rejected`, `failed`
+- `hotspot_source`: `firms`, `synthetic`
+- `audit_kind`: `agent_step`, `tool_call`, `human_decision`, `state_change`, `error`
+
+Allowed mission transitions: `draft → planning → awaiting_approval → executing → completed`;
+`awaiting_approval → rejected`; any active state `→ failed`.
+
+## 4. Tables
+
+### `satellites`
+`id`, `name`, `callsign`, `capability`, `sensor_type`, `status`, `inclination_deg`,
+`raan_deg`, `period_min`, `phase_rad`, `altitude_km`, `footprint_radius_deg`,
+`battery_pct`, `storage_pct`, `updated_at`
+
+### `hotspots`
+`id`, `lat`, `lon`, `brightness_k`, `confidence` (0–1), `detected_at`, `source`,
+`retrieved_at`, `simulated`
+
+### `missions`
+`id`, `objective` (text), `status`, `spec` (JSONB, `MissionSpec`), `plan` (JSONB,
+`MissionPlan`), `safety` (JSONB, `SafetyReport`), `report` (JSONB), `decision_note`,
+`created_at`, `updated_at`
+
+### `observations`
+`id`, `mission_id`, `satellite_id`, `sensor_type`, `hotspot_id`, `captured_at_min`
+(sim time), `footprint_lat`, `footprint_lon`, `reading` (JSONB), `confidence` (0–1),
+`data_size_mb`, `simulated` (always true), `created_at`
+
+`reading` by sensor: thermal `{ "brightness_k": float }`, optical
+`{ "smoke_visible": bool, "resolution_m": float }`, radar `{ "burn_area_km2": float }`,
+weather `{ "cloud_cover_pct": float, "wind_kph": float, "wind_dir_deg": float }`.
+
+### `audit_events`
+`id`, `mission_id`, `kind`, `actor` (agent name, tool name, or `operator`), `summary`,
+`payload` (JSONB), `created_at`
+
+LangGraph checkpoint tables are created by the Postgres checkpointer.
+
+## 5. Agent schemas
+
+```python
+class MissionSpec(BaseModel):
+    objective: str
+    region_bbox: tuple[float, float, float, float]  # west, south, east, north (deg)
+    required_capabilities: list[SensorType]
+    priority: Literal["low", "normal", "high"] = "normal"
+
+class Assignment(BaseModel):
+    satellite_id: int
+    hotspot_id: int
+    start_min: float          # sim time the pass begins
+    reason: str               # one sentence
+
+class MissionPlan(BaseModel):
+    assignments: list[Assignment]
+    summary: str
+    planner: Literal["llm", "greedy_fallback"]
+
+class SafetyIssue(BaseModel):
+    code: Literal["capability_mismatch", "low_battery", "storage_full",
+                  "satellite_unavailable", "no_pass"]
+    assignment_index: int
+    detail: str
+
+class SafetyReport(BaseModel):
+    passed: bool
+    issues: list[SafetyIssue]
+```
+
+## 6. REST API
+
+Base URL `http://localhost:8000`. Errors use one shape:
+`{ "error": { "code": str, "message": str } }`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | `{ "db": "ok"|"down", "ollama": "ok"|"down" }` |
+| `GET /fleet` | All satellites with orbital elements, position, resources, `sim_time_min` |
+| `GET /fleet/{id}` | One satellite; 404 if unknown |
+| `GET /hotspots?bbox=w,s,e,n` | Hotspots in a region, with `source` and `retrieved_at` |
+| `POST /missions` | Body `{ objective, region_bbox }`; starts planning; returns the mission |
+| `GET /missions/{id}` | Mission with spec, plan, safety, status, report |
+| `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }` |
+| `GET /missions/{id}/observations` | Captures for the mission |
+| `GET /missions/{id}/events` | Server-sent events stream of mission events |
+| `GET /missions/{id}/audit` | Audit trail |
+
+`GET /fleet` and `GET /fleet/{id}` accept `?at=<sim minutes>` for tests and replay.
+
+Internal routes, used only by the MCP server:
+
+| Method and path | Purpose |
+|---|---|
+| `POST /internal/passes` | Body `{ region_bbox, window_min? }`; returns candidate passes |
+| `POST /internal/observations` | Body `{ mission_id, satellite_id, hotspot_id, at_min }`; records one capture |
+
+## 7. MCP server: `satellite-ops`
+
+Streamable HTTP. Thin adapter over the backend API. Every call is logged as an
+`audit_events` row of kind `tool_call`.
+
+| Tool | Input | Output |
+|---|---|---|
+| `list_satellites` | none | Satellites with capability, status, battery, storage |
+| `get_satellite_status` | `satellite_id: int` | One satellite with current position |
+| `get_hotspots` | `region_bbox` | Hotspots with source and confidence |
+| `find_passes` | `region_bbox`, `window_min?` | `[{ satellite_id, hotspot_id, start_min, sensor_type }]` |
+| `simulate_observation` | `mission_id`, `satellite_id`, `hotspot_id`, `at_min` | The observation record |
+
+## 8. Mission events (SSE)
+
+`{ "type": str, "at": iso8601, "data": object }` where `type` is one of
+`status_changed`, `agent_step`, `tool_call`, `plan_ready`, `awaiting_approval`,
+`capture`, `report_ready`, `error`.
