@@ -24,24 +24,24 @@ components. Tokens live in `frontend/src/app/globals.css`.
 
 | Token | Value | Use |
 |---|---|---|
-| `bg-canvas` | `#0A0C0F` | App background, globe area |
-| `bg-panel` | `#101317` | Top bar, rail, inspector |
-| `bg-raised` | `#171B21` | Hover rows, inputs |
-| `bg-overlay` | `#1F242B` | Menus, dialogs |
+| `canvas` | `#0A0C0F` | App background, globe area |
+| `panel` | `#101317` | Top bar, rail, inspector |
+| `raised` | `#171B21` | Hover rows, inputs |
+| `overlay` | `#1F242B` | Menus, dialogs |
 | `line-faint` | `#1A1F25` | Row dividers, graticule |
 | `line` | `#232930` | Panel borders |
 | `line-strong` | `#343B45` | Control borders, globe outline |
-| `text-1` | `#ECEEF1` | Primary text, primary button fill |
-| `text-2` | `#A3ABB6` | Secondary text |
-| `text-3` | `#7D8794` | Labels, metadata (not on overlays) |
+| `ink-1` | `#ECEEF1` | Primary text, primary button fill |
+| `ink-2` | `#A3ABB6` | Secondary text |
+| `ink-3` | `#7D8794` | Labels, metadata (not on overlays) |
 | `signal-select` | `#5B9BFF` | Selection, focus ring, links |
 | `signal-ok` | `#4CB782` | Nominal |
 | `signal-warn` | `#E2A336` | Caution |
 | `signal-alert` | `#EB5757` | Critical, destructive |
 | `signal-fire` | `#FF6A3D` | Hotspots only |
 
-Contrast (WCAG): `text-1` 13.4:1 or better on every surface; `text-2` 6.7:1 or better;
-`text-3` 4.7:1 or better on canvas, panel and raised, 4.3:1 on overlay, so it is not
+Contrast (WCAG): `ink-1` 13.4:1 or better on every surface; `ink-2` 6.7:1 or better;
+`ink-3` 4.7:1 or better on canvas, panel and raised, 4.3:1 on overlay, so it is not
 used there. Every signal colour is 4.5:1 or better on every surface.
 
 ## Typography
@@ -69,17 +69,20 @@ The wordmark is `ENDURANCE`, 12 px, weight 600, letter spacing 0.18em.
 | Borders | 1 px, `line`; `line-strong` on controls |
 | Row heights | 28 px table rows, 34 px rail items, 40 px top bar |
 | Motion | 120 ms on hover and selection. Nothing else animates except the simulation. Respect reduced motion. |
-| Icons | `lucide-react`, 16 px, 1.5 px stroke, `text-3` until active |
+| Icons | `lucide-react`, 16 px, 1.5 px stroke, `ink-3` until active |
 
 ## Layout
 
 - Top bar, 40 px: wordmark, breadcrumb, sim clock, speed, link status.
 - Icon rail, 44 px: one icon per module; the active item has a 2 px white bar on its left edge.
 - Inspector, 232 to 320 px on the right: the selected satellite, mission or capture.
-- The globe fills the remaining space on `bg-canvas`.
+- The globe fills the remaining space on `canvas`.
 - Designed for 1280 px and wider.
 
 ## Components
+
+No component kit. Simple components are hand-written in `frontend/src/components/ui/`.
+Radix Primitives (unstyled) supply behaviour for dialog, select, tooltip and toast only.
 
 | Component | Notes |
 |---|---|
@@ -87,18 +90,18 @@ The wordmark is `ENDURANCE`, 12 px, weight 600, letter spacing 0.18em.
 | `ApprovalBar` | Blue 6 px square, plan summary, `Reject` (outline) and `Approve plan` (white). |
 | `Button` | Primary: white fill, dark text, one per view. Secondary: outline. Ghost: text only. Danger: outline in `signal-alert`. |
 | `CaptureRow` | Time, asset, target, reading, confidence, source. Mono for all values. |
-| `DataTable` | 11 px headers in `text-3`, `line-faint` row dividers, no zebra stripes. |
-| `KeyValue` | Label in `text-2` left, value right, `line-faint` divider. |
+| `DataTable` | 11 px headers in `ink-3`, `line-faint` row dividers, no zebra stripes. |
+| `KeyValue` | Label in `ink-2` left, value right, `line-faint` divider. |
 | `Meter` | 2 px bar, white fill on `line`. Turns `signal-warn` from 10% to 30%, `signal-alert` below 10% (battery only). |
 | `MissionTimeline` | Mono timestamps, one line per event. |
-| `Panel` | `bg-panel`, 1 px `line` border, 11 px label as header. |
+| `Panel` | `panel` background, 1 px `line` border, 11 px label as header. |
 | `ProvenanceTag` | 11 px text in a 1 px box, 2 px radius. Grey for `Simulated` and `Generated`; white with the source name for real data. |
 | `SimClock` | Mono `SIM hh:mm:ssZ`, play, pause, speed. |
 | `StatusMark` | 6 px square in a signal colour plus plain text. |
 
 ## Globe
 
-- Canvas `bg-canvas`; graticule `line-faint`; globe outline `line-strong`.
+- Canvas `canvas`; graticule `line-faint`; globe outline `line-strong`.
 - Orbit lines: white, 0.75 px, 45% opacity in front, 22% behind.
 - Satellites: 7 px white diamonds with an 11 px mono callsign.
 - Selected satellite: `signal-select` with corner brackets and a second label line for coordinates.
@@ -110,41 +113,52 @@ The wordmark is `ENDURANCE`, 12 px, weight 600, letter spacing 0.18em.
 Short and factual. Units always shown. Times in UTC; simulated times carry the `SIM`
 prefix. Buttons start with a verb. Errors say what happened and what to do next.
 
-## Tokens (`globals.css`, Tailwind 4 with shadcn/ui)
+## Tokens (`globals.css`, Tailwind 4)
+
+Token names are used directly as Tailwind classes: `bg-canvas`, `bg-panel`,
+`border-line`, `text-ink-2`, `bg-signal-ok`, `rounded-control`.
 
 ```css
-:root {
-  --background: #0A0C0F;  --foreground: #ECEEF1;
-  --card: #101317;        --card-foreground: #ECEEF1;
-  --popover: #1F242B;     --popover-foreground: #ECEEF1;
-  --secondary: #171B21;   --secondary-foreground: #ECEEF1;
-  --muted: #171B21;       --muted-foreground: #A3ABB6;
-  --primary: #ECEEF1;     --primary-foreground: #0A0C0F;
-  --destructive: #EB5757;
-  --border: #232930;      --input: #343B45;  --ring: #5B9BFF;
-  --radius: 0.1875rem;
+@import "tailwindcss";
 
-  --line-faint: #1A1F25;  --text-3: #7D8794;
-  --signal-select: #5B9BFF; --signal-ok: #4CB782;
-  --signal-warn: #E2A336;   --signal-alert: #EB5757;
-  --signal-fire: #FF6A3D;
+@theme {
+  /* Surfaces */
+  --color-canvas: #0A0C0F;
+  --color-panel: #101317;
+  --color-raised: #171B21;
+  --color-overlay: #1F242B;
+
+  /* Lines */
+  --color-line-faint: #1A1F25;
+  --color-line: #232930;
+  --color-line-strong: #343B45;
+
+  /* Text */
+  --color-ink-1: #ECEEF1;
+  --color-ink-2: #A3ABB6;
+  --color-ink-3: #7D8794;
+
+  /* Signals: the only colour in the interface */
+  --color-signal-select: #5B9BFF;
+  --color-signal-ok: #4CB782;
+  --color-signal-warn: #E2A336;
+  --color-signal-alert: #EB5757;
+  --color-signal-fire: #FF6A3D;
+
+  /* Shape */
+  --radius-tag: 2px;
+  --radius-control: 3px;
+  --radius-window: 6px;
+
+  /* Type: variables are set by next/font in the root layout */
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-primary: var(--primary);
-  --color-border: var(--border);
-  --color-line-faint: var(--line-faint);
-  --color-text-3: var(--text-3);
-  --color-signal-select: var(--signal-select);
-  --color-signal-ok: var(--signal-ok);
-  --color-signal-warn: var(--signal-warn);
-  --color-signal-alert: var(--signal-alert);
-  --color-signal-fire: var(--signal-fire);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink-1);
+  font: 400 13px/18px var(--font-sans);
 }
 ```
 

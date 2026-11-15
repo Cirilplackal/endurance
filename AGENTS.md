@@ -10,7 +10,7 @@ Read before changing anything:
 - `docs/plan.md` — Phase 1 scope and sprint order.
 
 ## Stack and versions
-- Frontend: Node.js 26 LTS, Next.js 16 (App Router), TypeScript, Tailwind CSS 4, shadcn/ui, Zustand, CesiumJS + Resium. Package manager: `pnpm` only.
+- Frontend: Node.js 26 LTS, Next.js 16 (App Router), TypeScript, Tailwind CSS 4, Radix Primitives (unstyled), Zustand, CesiumJS + Resium. Package manager: `pnpm` only.
 - Backend: Python (exact version pinned in `.python-version`), FastAPI, Pydantic, SQLAlchemy, Alembic. Package manager: `uv` only.
 - Agents: LangGraph, LangChain (`ChatOllama`, `langchain-mcp-adapters`), Ollama with `qwen3:4b`.
 - MCP: official Python MCP SDK, Streamable HTTP.
@@ -51,6 +51,7 @@ docs/              contracts, design-system, plan, log, decisions/
 - Dependencies point one way: `api` → `services` → `models`, `simulation`, `geospatial`. Routers hold no business logic.
 - `simulation/` is pure: no database, network or LLM calls.
 - The MCP server is a thin adapter over the backend API. It has no database access and no simulation code.
+- No shadcn/ui or other pre-styled component kit. Hand-write simple components in `components/ui/` with our tokens; use Radix Primitives only for dialog, select, tooltip and toast.
 - Group frontend components by feature. No `utils` or `helpers` folders; use `core/` or `lib/` with a specific file name.
 - Naming: `snake_case.py`, `kebab-case.tsx`, `PascalCase` for components and classes.
 - A new top-level folder needs a note in `docs/decisions/`.
