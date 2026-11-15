@@ -34,6 +34,11 @@ Ground longitude subtracts Earth rotation. See `backend/app/simulation/engine.py
 
 All start at 100% battery, 0% storage, status `available`.
 
+Profiles live in `data/satellite_profiles/fleet.json`, which also sets `altitude_km`
+(526, 670, 380, 813: the circular-orbit altitude for each period) and
+`footprint_radius_deg` (8). `scripts/seed.py` upserts by `id`: a re-run refreshes the
+profile columns and leaves `status`, `battery_pct` and `storage_pct` untouched.
+
 ## 3. Enums
 
 - `sensor_type`: `optical`, `radar`, `thermal`, `weather`

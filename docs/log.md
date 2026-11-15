@@ -6,5 +6,6 @@ Three lines per working day: done, next, blocked.
 - Done: Phase 1 plan, Sprint 1 issues, base docs and conventions. E1.1 project skeleton (#1): Compose stack, `/health`, placeholder MCP server, app shell.
 - Done: E1.2 continuous integration (#2): workflow green on GitHub in under 1 minute; a deliberate lint error fails the run.
 - Done: E1.3 LLM provider and structured-output spike (#3): Qwen3 4B gave 10 of 10 schema-valid specs at 1.7 s each; bounding boxes are unreliable, so they come from the operator. See `docs/decisions/001-structured-output.md`.
-- Next: E1.4 satellite models, migrations and seed data (#4); enable branch protection on `master` for E1.2.
+- Done: E1.4 satellite models, migrations and seed data (#4): `satellites` table, Alembic, idempotent seed from `data/satellite_profiles/fleet.json`; Compose migrates and seeds on start; CI runs the integration tests against a Postgres service.
+- Next: E1.5 simulation engine (#5); enable branch protection on `master` for E1.2.
 - Blocked: branch protection is unavailable on a private repository on the GitHub Free plan; needs a public repository or GitHub Pro.

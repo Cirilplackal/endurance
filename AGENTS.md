@@ -41,6 +41,7 @@ backend/app/
   agents/          commander, planner, safety
   orchestration/   LangGraph graph, state, checkpointer
   mcp/             MCP client used by the agents
+backend/migrations/   Alembic environment and versions/
 backend/scripts/   seed, llm_spike, mcp_smoke
 backend/tests/     unit/, integration/, e2e/, llm/
 mcp-servers/satellite-ops/   server.py, tools/, tests/
@@ -87,7 +88,9 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Stop the stack (add `-v` to drop the database) | `docker compose down` |
 | Check the stack | `curl http://localhost:8000/health` |
 | Start the frontend at `localhost:3000` | `pnpm --dir frontend install` then `pnpm --dir frontend dev` |
-| Backend tests | `cd backend` then `uv run pytest` |
+| Migrate and seed a database by hand (Compose does both on start) | `cd backend` then `uv run alembic upgrade head`, `uv run python -m scripts.seed` |
+| New migration after a model change | `cd backend` then `uv run alembic revision --autogenerate -m "<what changed>"` |
+| Backend tests (integration tests need Postgres; set `TEST_DATABASE_URL` if it is not on `localhost:5432`) | `cd backend` then `uv run pytest` |
 | Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app scripts tests` |
 | Backend tests that need Ollama | `cd backend` then `uv run pytest -m llm` |
 | Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |

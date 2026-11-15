@@ -28,7 +28,7 @@ Phase 1 is in progress. See `docs/plan.md` for scope and sprints, and the
 Needs Docker, Node.js 26 (`.nvmrc`) with pnpm, uv, and Ollama running on the host.
 
 1. Copy `.env.example` to `.env`.
-2. Start Postgres, the backend and the MCP server: `docker compose up --build`.
+2. Start Postgres, the backend and the MCP server: `docker compose up --build`. The backend migrates the database and seeds the four satellites on every start.
 3. Check the stack: `curl http://localhost:8000/health` returns `{"db":"ok","ollama":"ok"}`.
 4. Start the frontend: `pnpm --dir frontend install`, then `pnpm --dir frontend dev`, and open `http://localhost:3000`.
 

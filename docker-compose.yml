@@ -32,6 +32,14 @@ services:
       FIRMS_MAP_KEY: ${FIRMS_MAP_KEY:-}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATA_DIR: /data
+    # Migrate and seed before serving; both are safe to repeat on every start.
+    command: >
+      sh -c "uv run --no-dev --no-sync alembic upgrade head
+      && uv run --no-dev --no-sync python -m scripts.seed
+      && exec uv run --no-dev --no-sync uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    volumes:
+      - ./data:/data:ro
     ports:
       - "8000:8000"
     # Lets the container reach the host's Ollama on Linux; Docker Desktop resolves it already.
