@@ -155,6 +155,13 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /missions/{id}/audit` | Audit trail |
 
 `GET /fleet` and `GET /fleet/{id}` accept `?at=<sim minutes>` for tests and replay.
+Without it they use the current sim time. `at` must be a finite number.
+
+`GET /fleet` returns `{ "sim_time_min": float, "simulated": true, "satellites": [...] }`,
+ordered by `id`. Each satellite carries every `satellites` column plus
+`"position": { "lat_deg": float, "lon_deg": float }` and `"simulated": true`.
+`GET /fleet/{id}` returns one such satellite with `sim_time_min` added. Battery and
+storage are the stored values; `at` changes the position only.
 
 Internal routes, used only by the MCP server:
 

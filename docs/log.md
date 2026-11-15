@@ -8,5 +8,6 @@ Three lines per working day: done, next, blocked.
 - Done: E1.3 LLM provider and structured-output spike (#3): Qwen3 4B gave 10 of 10 schema-valid specs at 1.7 s each; bounding boxes are unreliable, so they come from the operator. See `docs/decisions/001-structured-output.md`.
 - Done: E1.4 satellite models, migrations and seed data (#4): `satellites` table, Alembic, idempotent seed from `data/satellite_profiles/fleet.json`; Compose migrates and seeds on start; CI runs the integration tests against a Postgres service.
 - Done: E1.5 simulation engine (#5): pure `position`, `in_footprint` and resource rules, sim clock and constants; 98% unit coverage of `simulation/`.
-- Next: E1.6 fleet API (#6); enable branch protection on `master` for E1.2.
+- Done: E1.6 fleet API (#6): `GET /fleet` and `GET /fleet/{id}` with positions from the engine, `?at=` for replay, `simulated: true` on every response. Sprint 1 is complete.
+- Next: Sprint 2, starting with E2.1; enable branch protection on `master` for E1.2.
 - Blocked: branch protection is unavailable on a private repository on the GitHub Free plan; needs a public repository or GitHub Pro.

@@ -8,11 +8,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.api import health
+from app.api import fleet, health
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.simulation.clock import SimClock
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = create_engine(settings.database_url)
         app.state.session_factory = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.http_client = httpx.AsyncClient()
+        app.state.sim_clock = SimClock(settings.sim_speed)
         yield
         await app.state.http_client.aclose()
         await app.state.engine.dispose()
@@ -40,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(fleet.router)
     return app
 
 
