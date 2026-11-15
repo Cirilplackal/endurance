@@ -114,7 +114,7 @@ Base URL `http://localhost:8000`. Errors use one shape:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health` | `{ "db": "ok"|"down", "ollama": "ok"|"down" }` |
+| `GET /health` | `{ "db": "ok"|"down", "ollama": "ok"|"down" }`; always 200 |
 | `GET /fleet` | All satellites with orbital elements, position, resources, `sim_time_min` |
 | `GET /fleet/{id}` | One satellite; 404 if unknown |
 | `GET /hotspots?bbox=w,s,e,n` | Hotspots in a region, with `source` and `retrieved_at` |
@@ -136,8 +136,9 @@ Internal routes, used only by the MCP server:
 
 ## 7. MCP server: `satellite-ops`
 
-Streamable HTTP. Thin adapter over the backend API. Every call is logged as an
-`audit_events` row of kind `tool_call`.
+Streamable HTTP at `http://localhost:8100/mcp`. Thin adapter over the backend API.
+Every call is logged as an `audit_events` row of kind `tool_call`. `GET /health` on
+the same port returns `{ "status": "ok" }` as a liveness check.
 
 | Tool | Input | Output |
 |---|---|---|

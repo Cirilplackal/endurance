@@ -1,0 +1,50 @@
+// Unit tests for the app shell: wordmark, breadcrumb, rail and page content.
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AppShell } from "./app-shell";
+
+const pathname = vi.hoisted(() => ({ current: "/" }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname.current,
+}));
+
+describe("AppShell", () => {
+  beforeEach(() => {
+    pathname.current = "/";
+  });
+
+  it("shows the wordmark in the top bar", () => {
+    render(<AppShell>content</AppShell>);
+
+    expect(screen.getByRole("banner")).toHaveTextContent("ENDURANCE");
+  });
+
+  it("names the current module in the breadcrumb", () => {
+    render(<AppShell>content</AppShell>);
+
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Overview");
+  });
+
+  it("marks the current module as active in the rail", () => {
+    render(<AppShell>content</AppShell>);
+
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("marks no module as active on an unknown route", () => {
+    pathname.current = "/nowhere";
+
+    render(<AppShell>content</AppShell>);
+
+    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
+  });
+
+  it("renders the page inside the main region", () => {
+    render(<AppShell>page body</AppShell>);
+
+    expect(screen.getByRole("main")).toHaveTextContent("page body");
+  });
+});

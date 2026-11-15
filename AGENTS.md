@@ -79,4 +79,17 @@ docs/              contracts, design-system, plan, log, decisions/
 - Never commit secrets. Add new variables to `.env.example`.
 
 ## Commands
-Added in E1.1 once the skeleton exists: start the stack, run backend tests, run frontend checks.
+Run from the repository root unless a directory is given. Copy `.env.example` to `.env` first.
+
+| Task | Command |
+|---|---|
+| Start Postgres, backend and MCP server | `docker compose up --build` |
+| Stop the stack (add `-v` to drop the database) | `docker compose down` |
+| Check the stack | `curl http://localhost:8000/health` |
+| Start the frontend at `localhost:3000` | `pnpm --dir frontend install` then `pnpm --dir frontend dev` |
+| Backend tests | `cd backend` then `uv run pytest` |
+| Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app tests` |
+| MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
+| Frontend checks | `cd frontend` then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
+
+Ollama is not part of Compose. Start it on the host (`ollama serve`) and pull the model once with `ollama pull qwen3:4b`.
