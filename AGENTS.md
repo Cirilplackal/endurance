@@ -88,7 +88,9 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Check the stack | `curl http://localhost:8000/health` |
 | Start the frontend at `localhost:3000` | `pnpm --dir frontend install` then `pnpm --dir frontend dev` |
 | Backend tests | `cd backend` then `uv run pytest` |
-| Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app tests` |
+| Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app scripts tests` |
+| Backend tests that need Ollama | `cd backend` then `uv run pytest -m llm` |
+| Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
 | Frontend checks | `cd frontend` then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 

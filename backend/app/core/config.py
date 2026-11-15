@@ -12,7 +12,11 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://endurance:change-me@localhost:5432/endurance"
     ollama_base_url: str = "http://localhost:11434"
+    # Key into app.llm.factory.PROVIDERS; swaps the LLM backend without code changes.
+    llm_provider: str = "ollama"
     llm_model: str = "qwen3:4b"
+    # Seconds to wait for one LLM reply.
+    llm_timeout_s: float = 120.0
     mcp_satellite_ops_url: str = "http://localhost:8100/mcp"
     # Simulated minutes per real second.
     sim_speed: float = 1.0

@@ -45,7 +45,7 @@ jobs:
 
       - name: Mypy (backend)
         working-directory: backend
-        run: uv run mypy app tests
+        run: uv run mypy app scripts tests
 
       - name: Pytest (backend)
         working-directory: backend
