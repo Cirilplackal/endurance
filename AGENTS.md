@@ -1,0 +1,81 @@
+# ENDURANCE — agent instructions
+
+ENDURANCE is a local-first mission orchestration platform: AI agents coordinate a
+simulated satellite fleet to investigate wildfires under human supervision.
+It is a simulation and decision-support system. It never controls real spacecraft.
+
+Read before changing anything:
+- `docs/contracts.md` — tables, API routes, MCP tools, schemas. Update it in the same change if you alter a contract.
+- `docs/design-system.md` — the only source for colours, type, spacing and components.
+- `docs/plan.md` — Phase 1 scope and sprint order.
+
+## Stack and versions
+- Frontend: Node.js 26 LTS, Next.js 16 (App Router), TypeScript, Tailwind CSS 4, shadcn/ui, Zustand, CesiumJS + Resium. Package manager: `pnpm` only.
+- Backend: Python (exact version pinned in `.python-version`), FastAPI, Pydantic, SQLAlchemy, Alembic. Package manager: `uv` only.
+- Agents: LangGraph, LangChain (`ChatOllama`, `langchain-mcp-adapters`), Ollama with `qwen3:4b`.
+- MCP: official Python MCP SDK, Streamable HTTP.
+- Data: PostgreSQL. Infra: Docker Compose. Ollama runs on the host.
+- Use the latest LTS or stable release of every tool unless an issue says otherwise.
+
+## Hard rules
+1. An LLM is never the only authority for safety or resource checks. Those are deterministic Python.
+2. Simulated data is always labelled as simulated (`"simulated": true` in APIs, a "Simulated" tag in the UI).
+3. External data keeps its `source` and `retrieved_at`.
+4. PostgreSQL is the source of truth for operational state.
+5. Agents reach the outside world only through MCP tools.
+6. The app must run fully offline on synthetic data. Tests never use the network.
+7. No paid service may become mandatory.
+
+## Folder structure
+```
+backend/app/
+  main.py          app factory, router registration
+  core/            config, logging, errors, db session
+  models/          SQLAlchemy tables
+  schemas/         Pydantic request, response and agent schemas
+  api/             routers only
+  services/        business logic called by routers
+  simulation/      engine, clock, pass_finder, constants (pure, no I/O)
+  geospatial/      FIRMS adapter, synthetic fallback
+  llm/             provider wrapper, prompts/
+  agents/          commander, planner, safety
+  orchestration/   LangGraph graph, state, checkpointer
+  mcp/             MCP client used by the agents
+backend/scripts/   seed, llm_spike, mcp_smoke
+backend/tests/     unit/, integration/, e2e/, llm/
+mcp-servers/satellite-ops/   server.py, tools/, tests/
+frontend/src/      app/, components/{ui,layout,globe,fleet,missions,captures}/, lib/, stores/, hooks/, types/
+data/              satellite_profiles/, synthetic_incidents/
+docs/              contracts, design-system, plan, log, decisions/
+```
+- Dependencies point one way: `api` → `services` → `models`, `simulation`, `geospatial`. Routers hold no business logic.
+- `simulation/` is pure: no database, network or LLM calls.
+- The MCP server is a thin adapter over the backend API. It has no database access and no simulation code.
+- Group frontend components by feature. No `utils` or `helpers` folders; use `core/` or `lib/` with a specific file name.
+- Naming: `snake_case.py`, `kebab-case.tsx`, `PascalCase` for components and classes.
+- A new top-level folder needs a note in `docs/decisions/`.
+
+## Comments
+- File header: one to three lines on what the file is for.
+- One-line docstring (Python) or TSDoc (TypeScript) on every public function, class, component and hook.
+- Always state units: degrees, minutes, percent, kilometres.
+- Inline comments explain why, not what. Use numbered step comments in longer functions.
+- No comments that restate the code, no commented-out code, no long paragraphs. A `TODO` carries an issue number.
+
+## Tests
+- Mirror the source path: `app/simulation/engine.py` → `tests/unit/simulation/test_engine.py`.
+- `unit/` touches nothing external. `integration/` uses real Postgres and the MCP server with a fake LLM. `e2e/` runs a whole mission on synthetic data. `llm/` needs Ollama and runs on demand (`-m llm`).
+- Names state the behaviour: `test_capture_blocked_when_storage_full`. One behaviour per test.
+- Shared setup lives in `conftest.py` and `factories.py`. Pass explicit sim times; never use the real clock or random values.
+- Frontend unit tests (Vitest) sit beside their file; Playwright tests live in `frontend/e2e/`.
+- Every acceptance criterion in an issue maps to at least one test.
+- Coverage: 90% for `simulation/` and safety checks, 70% for the backend overall.
+
+## Workflow
+- One issue per branch, named after its ID, for example `e1-5-sim-engine`.
+- Write tests with the code. Run lint, type checks and tests before finishing.
+- A task is done when its acceptance criteria pass and CI is green.
+- Never commit secrets. Add new variables to `.env.example`.
+
+## Commands
+Added in E1.1 once the skeleton exists: start the stack, run backend tests, run frontend checks.
