@@ -47,6 +47,13 @@ is not tied to the current work (tooling, environment, a library limit), it live
 
 ## Frontend and globe
 
+### A world-sized hotspot request is useless on the map (E3.5, 2026-11-16)
+- **Symptom:** asking `GET /hotspots?bbox=-180,-90,180,90` took 6.7 s, stored 25,445 rows, and returned 200 hotspots that were all `brightness_k` 367.0.
+- **Cause:** FIRMS returns every detection worldwide for the day; VIIRS brightness saturates at 367 K, so "strongest first" cannot rank them, and the limit of 200 keeps an arbitrary slice.
+- **Fix:** the globe asks for the eight fire-prone regions separately (`frontend/src/lib/regions.ts`), in parallel. Each is cached by the backend for 15 minutes, and one failing region does not hide the others.
+- **Lesson:** a map overview needs balanced coverage, not a global top-N. Also note that one wide request fills the database quickly; the backend has no cap on the size of a `bbox` yet.
+
+
 ### The orbit line looked attached to the satellite (E2.3, 2026-11-16)
 - **Symptom:** each orbit line began at its satellite and moved with it.
 - **Cause:** it was the ground track of the next orbit from the current time (`orbitTrack`), which always starts at the satellite.
@@ -70,6 +77,7 @@ is not tied to the current work (tooling, environment, a library limit), it live
 - **Cause:** Turbopack kept serving CSS compiled before a branch switch.
 - **Fix:** a real edit to `globals.css` (saving a trivial change) made it recompile; restarting the dev server also works.
 - **Lesson:** after switching branches, if styles look stale, restart the dev server. Do not run `pnpm build` while `pnpm dev` is running; they share `.next`.
+- **Happened again (E3.5):** `--globe-hotspot is not defined` after adding a variable. Saving any real edit to `globals.css` (add a blank line, save, remove it) made Turbopack rebuild it.
 
 ### A screenshot or click missed because the satellites move (E2.3, 2026-11-16)
 - **Symptom:** clicks on a satellite in the browser pane never hit.

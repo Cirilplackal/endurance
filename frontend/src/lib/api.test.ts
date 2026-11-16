@@ -1,7 +1,7 @@
 // Unit tests for the API client: URLs, parsed bodies and the error shape.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, getFleet, getHealth } from "./api";
+import { ApiError, getFleet, getHealth, getHotspots } from "./api";
 
 function respond(status: number, body: unknown) {
   return vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
@@ -49,5 +49,14 @@ describe("api client", () => {
 
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ code: "unreachable" });
+  });
+
+  it("asks /hotspots for a region as a comma-separated bbox", async () => {
+    const fetchMock = respond(200, { retrieved_at: null, hotspots: [] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getHotspots([-10, 38, -6, 42.5])).resolves.toEqual({ retrieved_at: null, hotspots: [] });
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/hotspots\?bbox=-10,38,-6,42\.5$/);
   });
 });
