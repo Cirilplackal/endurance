@@ -83,7 +83,7 @@ Allowed mission transitions: `draft → planning → awaiting_approval → execu
 Unique on `source`, `lat`, `lon` and `detected_at`. `brightness_k` is in kelvin. `source` is
 `firms` (`simulated` false) or `synthetic` (`simulated` true).
 
-Sources, in order: NASA FIRMS (VIIRS_SNPP_NRT, last day) when `FIRMS_MAP_KEY` is set and the call
+Sources, in order: NASA FIRMS (VIIRS_NOAA21_NRT, last day) when `FIRMS_MAP_KEY` is set and the call
 works; otherwise the synthetic incidents in `data/synthetic_incidents/incidents.geojson` (40
 points, 5 in each of 8 regions). FIRMS confidence maps to 0-1: `low` 0.15, `nominal` 0.55,
 `high` 0.9; a MODIS-style percent is divided by 100. A region is fetched from FIRMS at most

@@ -3,7 +3,7 @@
 FIRMS area CSV API (checked 2026-11-16 at https://firms.modaps.eosdis.nasa.gov/api/area/):
 - URL: `https://firms.modaps.eosdis.nasa.gov/api/area/csv/{MAP_KEY}/{SOURCE}/{west,south,east,north}/{DAY_RANGE}`.
 - Sources include VIIRS_SNPP_NRT, VIIRS_NOAA20_NRT, VIIRS_NOAA21_NRT and MODIS_NRT. This module
-  uses VIIRS_SNPP_NRT (375 m), whose columns include latitude, longitude, bright_ti4, acq_date,
+  uses VIIRS_NOAA21_NRT (375 m), whose columns include latitude, longitude, bright_ti4, acq_date,
   acq_time (UTC, HHMM) and confidence (`l`/`low`, `n`/`nominal`, `h`/`high`).
 - DAY_RANGE is 1 to 5 days. A MAP_KEY is required and free.
 - Rate limit: 5000 transactions per 10 minutes; a wide area or several days can count as more
@@ -23,7 +23,9 @@ from app.geospatial.bbox import Bbox
 from app.schemas.hotspot import HotspotCreate, HotspotSource
 
 FIRMS_URL = "https://firms.modaps.eosdis.nasa.gov/api/area/csv"
-FIRMS_SOURCE = "VIIRS_SNPP_NRT"
+# VIIRS_SNPP_NRT is not used: its data stopped on 2026-11-02 (FIRMS data_availability API).
+# NOAA-20 (VIIRS_NOAA20_NRT) has the same columns and is the alternative if NOAA-21 ever lapses.
+FIRMS_SOURCE = "VIIRS_NOAA21_NRT"
 # Days of data to request, from 1 to 5.
 DAY_RANGE = 1
 # Seconds to wait for FIRMS before falling back to synthetic data.
