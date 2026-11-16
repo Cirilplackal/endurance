@@ -30,5 +30,7 @@ Three lines per working day: done, next, blocked.
 - Done: Sprint 3 is complete (E3.1 to E3.5).
 - Done: E4.1 mission model and lifecycle (#38): `missions` table and migration, `MissionStatus`, `Assignment`, `MissionPlan`, `SafetyIssue`, `SafetyReport`, `MissionCreate` and `MissionRead` schemas, and the pure transition table in `services/mission_states.py` (all 49 status pairs tested).
 - Issue: the contract's `missions` table had nowhere to keep the operator's `region_bbox` and `priority` while a mission is still a draft, because `spec` only exists after the Commander runs. Fixed by adding `region_bbox` and `priority` columns (contract updated). This also closes the priority open point in `docs/decisions/001-structured-output.md`.
-- Next: E4.2 safety checks and greedy fallback planner (#39).
+- Done: E4.2 safety checks and greedy fallback planner (#39): `agents/safety.py` (`validate_plan`, five issue codes, battery and storage projected over each satellite's whole sequence), `agents/greedy_planner.py`, and `MAX_PLAN_ASSIGNMENTS = 12` in the constants. 300 generated scenarios check that every greedy plan passes the safety check.
+- Issue: the issue says "projected battery would fall to the minimum or below", but the engine only needs the battery above the minimum before a capture, so a plan could pass safety and still fail later. Fixed by checking the battery after each capture, which is stricter; documented in the contract.
+- Next: E4.3 LangGraph workflow skeleton with checkpointer and approval pause (#40).
 - Blocked: branch protection on `master`, as above.

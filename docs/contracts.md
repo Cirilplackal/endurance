@@ -17,6 +17,7 @@ as 0–100, timestamps in UTC (ISO 8601). Every simulated record carries `simula
 | `RECHARGE_PCT_PER_MIN` | 0.04 | Battery recharge rate |
 | `MIN_BATTERY_PCT` | 10 | No capture at or below this level |
 | `CAPTURE_COOLDOWN_MIN` | 30 | Per satellite and hotspot |
+| `MAX_PLAN_ASSIGNMENTS` | 12 | Most assignments in one mission plan |
 | `PASS_SEARCH_STEP_MIN` | 0.5 | Pass finder time step |
 | `PASS_SEARCH_WINDOW_MIN` | 1440 | Pass finder window (24 simulated hours) |
 
@@ -172,6 +173,35 @@ class MissionRead(BaseModel):            # what the API returns
 `rejected`, `failed`. An invalid move raises `InvalidTransitionError`, which the API maps to
 HTTP 409 with code `invalid_transition`; `completed`, `rejected` and `failed` are final.
 `MissionPlan` and `SafetyReport` are stored as plain JSON and read back without loss.
+
+### Safety check and greedy planner
+
+`validate_plan(spec, plan, satellites, passes) -> SafetyReport` in `backend/app/agents/safety.py`
+is deterministic Python with no LLM, database or network. It reports every problem, each with
+its `assignment_index` (the position in `plan.assignments`), ordered by index and then by code.
+`passed` is true only if there are no issues.
+
+| Code | Raised when |
+|---|---|
+| `capability_mismatch` | the satellite's sensor is not one of `spec.required_capabilities` |
+| `satellite_unavailable` | the satellite is `offline` or `tasked`, or is not in the fleet |
+| `no_pass` | no candidate pass for that satellite and hotspot starts within one search step (`PASS_SEARCH_STEP_MIN`) of `start_min` |
+| `low_battery` | the projected battery after a capture is at or below `MIN_BATTERY_PCT` |
+| `storage_full` | the projected storage after a capture is above `MAX_PCT` |
+
+Battery and storage are projected over each satellite's whole sequence, in time order: every
+capture costs `CAPTURE_BATTERY_COST_PCT` and `CAPTURE_STORAGE_COST_PCT`; the battery recharges
+at `RECHARGE_PCT_PER_MIN` between captures, capped at `MAX_PCT`, and starts from the
+satellite's current value (no recharge before its first capture). Storage is never freed.
+The battery rule is stricter than the engine's `can_capture`, which only needs the battery
+above the minimum before a capture: a plan that passes the safety check can always be executed.
+
+`plan_greedy(spec, satellites, passes, hotspots) -> MissionPlan` in
+`backend/app/agents/greedy_planner.py` is the rule-based fallback (`planner =
+"greedy_fallback"`). For each hotspot, strongest first (`brightness_k`, then `confidence`, then
+`id`), and each required capability, it takes the earliest pass (ties by satellite ID) that
+keeps the whole plan valid under `validate_plan`, and stops at `MAX_PLAN_ASSIGNMENTS`. It never
+raises; with no usable pass it returns an empty plan. The same inputs always give the same plan.
 
 `MissionSpec` validation: `objective` is not empty; `region_bbox` longitudes are within
 ±180 and latitudes within ±90 with south < north (west may exceed east across the

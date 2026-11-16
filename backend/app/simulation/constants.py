@@ -24,6 +24,9 @@ MAX_PCT = 100.0
 # Minutes before the same satellite may capture the same hotspot again.
 CAPTURE_COOLDOWN_MIN = 30.0
 
+# Most assignments in one mission plan.
+MAX_PLAN_ASSIGNMENTS = 12
+
 # Pass finder time step and search window (24 simulated hours), in minutes.
 PASS_SEARCH_STEP_MIN = 0.5
 PASS_SEARCH_WINDOW_MIN = 1440.0
