@@ -21,5 +21,6 @@ Three lines per working day: done, next, blocked.
 - Done: Sprint 2 is complete (E2.1 to E2.5).
 - Done: E3.1 hotspots and FIRMS (#25): `hotspots` table and migration, FIRMS adapter, 40 synthetic incidents, hotspot service with synthetic fallback and a 15-minute refetch window, seeded at startup.
 - Done: E3.2 pass finder (#26): pure `simulation/pass_finder.py` (merges consecutive in-footprint steps; 4 satellites x 50 hotspots x 24 h in about 0.1 s), `services/passes.py`, `POST /internal/passes`.
-- Next: E3.3 MCP server with 5 tools (#27).
+- Done: E3.3 MCP server with 5 tools (#27): `list_satellites`, `get_satellite_status`, `get_hotspots`, `find_passes`, `simulate_observation` with typed schemas and clear tool errors; backend `simulation/observation.py` and `POST /internal/observations` (a preview in Sprint 3). `get_hotspots` needs `GET /hotspots` from E3.5.
+- Next: E3.4 backend MCP client (#28); note its smoke script needs `GET /hotspots`, so E3.5's backend route should land first.
 - Blocked: branch protection on `master`, as above.

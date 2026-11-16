@@ -195,7 +195,20 @@ Internal routes, used only by the MCP server:
 | Method and path | Purpose |
 |---|---|
 | `POST /internal/passes` | Body `{ region_bbox, window_min? }`; returns candidate passes, ordered by `start_min` |
-| `POST /internal/observations` | Body `{ mission_id, satellite_id, hotspot_id, at_min }`; records one capture |
+| `POST /internal/observations` | Body `{ mission_id?, satellite_id, hotspot_id, at_min }`; simulates one capture (a preview in Sprint 3) |
+
+`POST /internal/observations` (Sprint 3: a preview). It returns 404 if the satellite or hotspot does
+not exist, and 409 with a reason if the satellite is offline (`satellite_cannot_capture`), has
+battery at or below `MIN_BATTERY_PCT` or full storage (`satellite_cannot_capture`), or the hotspot
+is outside the footprint at `at_min` (`hotspot_not_in_footprint`). On success it returns
+`{ mission_id, satellite_id, sensor_type, hotspot_id, captured_at_min, footprint_lat,
+footprint_lon, reading, confidence, data_size_mb, simulated: true, persisted: false }`.
+`mission_id` is optional and only echoed. **Nothing is stored and no battery or storage is
+charged**; saving the record and charging resources arrive with the `observations` table in
+Sprint 5, when `persisted` becomes true. The reading is deterministic: the same satellite,
+hotspot and `at_min` always give the same values, derived from a hash, in the per-sensor
+shapes of section 4. `data_size_mb` is 120 optical, 250 radar, 40 thermal, 20 weather. See
+`backend/app/simulation/observation.py`.
 
 ## 7. MCP server: `satellite-ops`
 
@@ -205,11 +218,18 @@ the same port returns `{ "status": "ok" }` as a liveness check.
 
 | Tool | Input | Output |
 |---|---|---|
-| `list_satellites` | none | Satellites with capability, status, battery, storage |
-| `get_satellite_status` | `satellite_id: int` | One satellite with current position |
-| `get_hotspots` | `region_bbox` | Hotspots with source and confidence |
+| `list_satellites` | none | `{ sim_time_min, simulated, satellites }`: capability, status, battery, storage |
+| `get_satellite_status` | `satellite_id: int` | One satellite with orbit, footprint and current position |
+| `get_hotspots` | `region_bbox` | `{ retrieved_at, hotspots }`, each with `source`, `confidence`, `simulated` (calls `GET /hotspots`, added in E3.5) |
 | `find_passes` | `region_bbox`, `window_min?` | `[{ satellite_id, hotspot_id, sensor_type, start_min, end_min, min_distance_deg }]` |
-| `simulate_observation` | `mission_id`, `satellite_id`, `hotspot_id`, `at_min` | The observation record |
+| `simulate_observation` | `satellite_id`, `hotspot_id`, `at_min`, `mission_id?` | A preview observation with `persisted: false` (Sprint 3) |
+
+Every tool has a typed input and a typed output, published as JSON schemas. Results carry
+`simulated` or `source` as the backend returned them. A backend failure is an MCP tool error
+with a message that names the problem: the backend's own message for 404, 409 and 422; "not
+reachable at BACKEND_URL" if it is down; "did not answer within 5 seconds" on a timeout. The
+server reads `BACKEND_URL` (default `http://localhost:8000`), imports nothing from `backend/`
+and opens no database connection.
 
 ## 8. Mission events (SSE)
 
