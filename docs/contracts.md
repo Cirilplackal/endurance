@@ -91,9 +91,16 @@ once every 15 minutes. The backend seeds the synthetic incidents at startup if t
 empty. See `backend/app/geospatial/` and `backend/app/services/hotspots.py`.
 
 ### `missions`
-`id`, `objective` (text), `status`, `spec` (JSONB, `MissionSpec`), `plan` (JSONB,
-`MissionPlan`), `safety` (JSONB, `SafetyReport`), `report` (JSONB), `decision_note`,
-`created_at`, `updated_at`
+`id`, `objective` (text), `status`, `region_bbox` (JSONB, `[west, south, east, north]`),
+`priority`, `spec` (JSONB, `MissionSpec`), `plan` (JSONB, `MissionPlan`), `safety` (JSONB,
+`SafetyReport`), `report` (JSONB), `decision_note`, `created_at`, `updated_at`
+
+`status` is one of the seven mission statuses (section 3), stored as text with a CHECK and
+defaulting to `draft`. `region_bbox` and `priority` are the operator's input, kept in their own
+columns because `spec` only exists after the commander has run; the LLM never sets them.
+`priority` is `low`, `normal` (default) or `high`. `spec`, `plan`, `safety` and `report` are
+null until their step has run. Allowed status moves are enforced by
+`backend/app/services/mission_states.py`; the database only checks the status values.
 
 ### `observations`
 `id`, `mission_id`, `satellite_id`, `sensor_type`, `hotspot_id`, `captured_at_min`
@@ -139,7 +146,32 @@ class SafetyIssue(BaseModel):
 class SafetyReport(BaseModel):
     passed: bool
     issues: list[SafetyIssue]
+
+class MissionCreate(BaseModel):          # body of POST /missions
+    objective: str                       # 1 to 2000 characters, not blank, trimmed
+    region_bbox: tuple[float, float, float, float]
+    priority: Literal["low", "normal", "high"] = "normal"
+
+class MissionRead(BaseModel):            # what the API returns
+    id: int
+    objective: str
+    status: MissionStatus
+    region_bbox: tuple[float, float, float, float]
+    priority: Literal["low", "normal", "high"]
+    spec: MissionSpec | None
+    plan: MissionPlan | None
+    safety: SafetyReport | None
+    report: dict | None
+    decision_note: str | None
+    created_at: datetime
+    updated_at: datetime
+    simulated: Literal[True] = True
 ```
+
+`MissionStatus` is `draft`, `planning`, `awaiting_approval`, `executing`, `completed`,
+`rejected`, `failed`. An invalid move raises `InvalidTransitionError`, which the API maps to
+HTTP 409 with code `invalid_transition`; `completed`, `rejected` and `failed` are final.
+`MissionPlan` and `SafetyReport` are stored as plain JSON and read back without loss.
 
 `MissionSpec` validation: `objective` is not empty; `region_bbox` longitudes are within
 ±180 and latitudes within ±90 with south < north (west may exceed east across the
@@ -159,7 +191,7 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /fleet/{id}` | One satellite; 404 if unknown |
 | `GET /sim/clock` | `{ sim_time_min, speed, epoch, simulated }`: the backend sim clock |
 | `GET /hotspots?bbox=w,s,e,n` | Refreshes a region and returns its hotspots, each with `source`, `retrieved_at` and `simulated`; without `bbox`, the stored hotspots |
-| `POST /missions` | Body `{ objective, region_bbox }`; starts planning; returns the mission |
+| `POST /missions` | Body `{ objective, region_bbox, priority? }` (`priority` is `low`, `normal` by default, or `high`); starts planning; returns the mission |
 | `GET /missions/{id}` | Mission with spec, plan, safety, status, report |
 | `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }` |
 | `GET /missions/{id}/observations` | Captures for the mission |
