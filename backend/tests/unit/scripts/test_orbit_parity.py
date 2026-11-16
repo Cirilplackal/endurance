@@ -65,5 +65,13 @@ def test_fixture_includes_longitudes_next_to_the_wrap() -> None:
 
 def test_committed_fixture_is_up_to_date() -> None:
     fixture = _load()
+    rebuilt = build_fixture(fixture["satellites"])
 
-    assert build_fixture(fixture["satellites"]) == fixture
+    assert rebuilt["constants"] == fixture["constants"]
+    assert [e["t_min"] for e in rebuilt["entries"]] == [e["t_min"] for e in fixture["entries"]]
+    # Platforms differ in the last float digit, so compare positions with a tight tolerance.
+    for new_entry, old_entry in zip(rebuilt["entries"], fixture["entries"], strict=True):
+        for new_pos, old_pos in zip(new_entry["positions"], old_entry["positions"], strict=True):
+            assert new_pos["id"] == old_pos["id"]
+            assert new_pos["lat_deg"] == pytest.approx(old_pos["lat_deg"], abs=1e-9)
+            assert new_pos["lon_deg"] == pytest.approx(old_pos["lon_deg"], abs=1e-9)

@@ -5,6 +5,7 @@ Regenerate with `uv run python -m scripts.orbit_parity` from `backend/`.
 
 import json
 from pathlib import Path
+from typing import Any
 
 from app.core.config import get_settings
 from app.simulation.constants import EARTH_ROTATION_DEG_PER_MIN, SIM_EPOCH
@@ -48,7 +49,7 @@ def wrap_times_min(satellite: dict[str, float]) -> list[float]:
     return []
 
 
-def build_fixture(satellites: list[dict[str, float]]) -> dict[str, object]:
+def build_fixture(satellites: list[dict[str, float]]) -> dict[str, Any]:
     """Compute the fixture: constants, orbital elements and positions at 20 sim times."""
     times = list(_FIXED_TIMES_MIN)
     for satellite in satellites:
