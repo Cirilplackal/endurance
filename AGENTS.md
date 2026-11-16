@@ -79,6 +79,8 @@ docs/              contracts, design-system, plan, log, decisions/
 - Write tests with the code. Run lint, type checks and tests before finishing.
 - A task is done when its acceptance criteria pass and CI is green.
 - Never commit secrets. Add new variables to `.env.example`.
+- Record bottlenecks as you meet them. A problem tied to the ticket gets a line in that day's `docs/log.md` entry ("Issue: ... Fixed by: ..."). A problem about tooling, the environment or a library limit, or anything not tied to the current work, goes in `docs/troubleshootings.md` with symptom, cause, fix and lesson.
+- Pull requests for visible features include a "Proof" section with screenshots; backend-only work shows real output instead.
 - Keep `README.md` in sync. Update it in the same pull request whenever a change affects setup, commands, the stack, a visible feature, an API route, the fleet or sprint status. Internal refactors and test-only changes need no README edit.
 
 ## Commands

@@ -1,0 +1,124 @@
+# Troubleshootings
+
+Problems we hit while building ENDURANCE, what caused them and how we fixed them. Written so the
+next person (or the next agent) does not repeat the search.
+
+**When to add an entry.** Any bottleneck, surprise or dead end that cost real time. If it belongs
+to one ticket, also put one line about it in that day's `docs/log.md` entry and link here. If it
+is not tied to the current work (tooling, environment, a library limit), it lives only here.
+
+**Entry template**, newest first within each area:
+
+```
+### Short title (ticket, date)
+- **Symptom:** what we saw.
+- **Cause:** why it happened.
+- **Fix:** what we did.
+- **Lesson:** what to do or check next time.
+```
+
+---
+
+## Data and external services
+
+### FIRMS returned no hotspots, even for the whole world (E3.1, 2026-11-16)
+- **Symptom:** a valid key gave HTTP 200 and a CSV with only the header row for every region.
+- **Cause:** the adapter requested `VIIRS_SNPP_NRT`, whose data ended on 2026-11-02. A header-only answer looks exactly like "no fires today".
+- **Fix:** switched to `VIIRS_NOAA21_NRT` (same columns). Found by asking FIRMS which sources are current: `/api/data_availability/csv/<key>/ALL`. See PR #31.
+- **Lesson:** an empty answer from an external service is not proof that the call is right. Check the service's own availability endpoint before trusting a source, and test once with a real key early.
+
+### Real and invented fires appeared in the same answer (E3.5, 2026-11-16)
+- **Symptom:** a region request with FIRMS working returned the 5 seeded synthetic fires next to the real ones.
+- **Cause:** the list query filtered by region only, and the synthetic seed is stored in the same table.
+- **Fix:** a region answer holds only the source it just used. A quiet real region now returns an empty list.
+- **Lesson:** when two sources share a table, decide per request which source answers. An integration test with a fake FIRMS caught it.
+
+### Exact float comparison failed on CI only (E2.2, 2026-11-16)
+- **Symptom:** the "fixture is up to date" test passed locally and failed in CI (`-55.82627801465957` against `-55.826278014659565`).
+- **Cause:** the last digit of a float from `asin` and `atan2` differs between platforms.
+- **Fix:** compare positions with a tolerance (1e-9 degrees) and the rest exactly.
+- **Lesson:** never compare computed floats with `==` across machines.
+
+### 4 satellites, 50 hotspots, 24 hours was too slow to do naively (E3.2, 2026-11-16)
+- **Symptom:** the plain search needs about 576,000 distance calculations; the issue wants it under 1 second.
+- **Cause:** every satellite step was checked against every hotspot with a full great-circle formula.
+- **Fix:** skip a hotspot when its latitude differs from the satellite's by more than the footprint radius, since the distance can never be smaller than that gap. Results are identical; the search takes about 0.12 s.
+- **Lesson:** look for an exact, cheap lower bound before optimising the expensive part.
+
+## Frontend and globe
+
+### The orbit line looked attached to the satellite (E2.3, 2026-11-16)
+- **Symptom:** each orbit line began at its satellite and moved with it.
+- **Cause:** it was the ground track of the next orbit from the current time (`orbitTrack`), which always starts at the satellite.
+- **Fix:** draw a closed ring through the satellite with Earth rotation held at the current time (`orbitRing`). The satellite now travels along a ring that does not chase it.
+- **Lesson:** an "orbit" in the UI is a shape, not a trail. Look at the picture, not only the numbers.
+
+### Clicking a satellite did nothing (E2.3, 2026-11-16)
+- **Symptom:** the satellites were visible but a click on one selected nothing.
+- **Cause:** the orbit line passes through the marker, and `scene.pick` returns the top-most object, which was the line.
+- **Fix:** use `scene.drillPick` and take the first hit that is a satellite.
+- **Lesson:** with overlapping objects, ask for every hit under the cursor, not the first.
+
+### No satellites and the clock read `SIM --` (E2.4, 2026-11-16)
+- **Symptom:** the globe was empty with the backend running.
+- **Cause:** the running Docker image was built before `/sim/clock` existed, so live mode never got a time.
+- **Fix:** if `/sim/clock` fails, take the sim time from `GET /fleet` at the default speed. Rebuilding with `docker compose up --build` also fixes it.
+- **Lesson:** a frontend that depends on a new route should degrade, because the backend image can be older than the branch.
+
+### `--globe-ink is not defined` after switching branches (E2.3, 2026-11-16)
+- **Symptom:** the dev server threw `CSS variable --globe-ink is not defined` although `globals.css` had it.
+- **Cause:** Turbopack kept serving CSS compiled before a branch switch.
+- **Fix:** a real edit to `globals.css` (saving a trivial change) made it recompile; restarting the dev server also works.
+- **Lesson:** after switching branches, if styles look stale, restart the dev server. Do not run `pnpm build` while `pnpm dev` is running; they share `.next`.
+
+### A screenshot or click missed because the satellites move (E2.3, 2026-11-16)
+- **Symptom:** clicks on a satellite in the browser pane never hit.
+- **Cause:** at 5 simulated minutes per second a marker moves about 100 px per second, faster than a click round trip.
+- **Fix:** for testing, freeze sim time (a temporary hook, removed before the commit) and click the still marker.
+- **Lesson:** to test interaction with moving things, freeze the clock; do not try to be quick.
+
+## MCP and agents
+
+### Two versions of the MCP library (E3.4, 2026-11-16)
+- **Symptom:** the backend resolved `mcp` 1.30 while the server resolved `mcp` 2.3.
+- **Cause:** `langchain-mcp-adapters` requires `mcp<2`, and only the backend uses it. The two versions speak the same protocol and interoperate.
+- **Fix:** kept both. A small `mcp_compat.py` in the server picks `MCPServer` (2.x) or `FastMCP` (1.x), so the backend tests can run the real server code in-process.
+- **Lesson:** a version cap in one package can hold the whole project back. To remove it later, replace the adapters package with our own LangChain wrapper (about 50 lines). See the PR #35 description.
+
+### A tool error was reported as a generic failure (E3.4, 2026-11-16)
+- **Symptom:** a tool that raised an error came back as `MCP call failed: McpToolError: ...` instead of a tool error.
+- **Cause:** anyio wraps exceptions raised inside a session in an `ExceptionGroup`, so `except McpError` never matched.
+- **Fix:** flatten the group, find the real error and re-raise it; classify timeouts and connection errors from the leaves.
+- **Lesson:** with anyio or task groups, always unwrap exception groups before deciding what failed.
+
+### `Attempted to exit cancel scope in a different task` in tests (E3.3, 2026-11-16)
+- **Symptom:** every test using an async fixture that held an open MCP client errored at teardown.
+- **Cause:** an MCP client must open and close in the same task; pytest-asyncio runs fixtures and tests in different tasks.
+- **Fix:** no fixture holds the client. Helpers open a client around each call (`tests/helpers.py`).
+- **Lesson:** do not span an anyio context across a pytest fixture boundary.
+
+### `get_hotspots` returned "Not Found" (E3.3, 2026-11-16)
+- **Symptom:** the tool failed on the live stack while the other four worked.
+- **Cause:** it calls `GET /hotspots`, which belonged to a later ticket (E3.5) and did not exist yet.
+- **Fix:** built the backend route first, as its own PR (#34).
+- **Lesson:** when a tool depends on a route in another ticket, say so in the PR and plan the order; a smoke test over all tools needs every route.
+
+## Local environment and tooling
+
+### Integration tests could not connect to the Docker Postgres (E2.4, 2026-11-16)
+- **Symptom:** `password authentication failed for user "endurance"`, even with the password from `.env`.
+- **Cause:** the Postgres volume was created with an older password; changing `.env` later does not change it.
+- **Fix:** run a throwaway Postgres for the tests: `docker run -d --name endurance-test-pg -e POSTGRES_USER=endurance -e POSTGRES_PASSWORD=pw -p 5433:5432 postgres:18`, then `TEST_DATABASE_URL=postgresql+asyncpg://endurance:pw@localhost:5433/endurance_test`. Remove it afterwards. (Resetting the main database is `docker compose down -v`, which deletes its data.)
+- **Lesson:** keep test databases separate from the app database.
+
+### The shell tool rejected some multi-line commands (2026-11-16)
+- **Symptom:** `unexpected EOF while looking for matching '` on commands with a heredoc.
+- **Cause:** the Bash tool in this environment mis-parsed heredocs whose text contained an apostrophe.
+- **Fix:** write such files with the file-writing tool, or phrase the text without apostrophes.
+- **Lesson:** for long file contents use the Write tool, not a heredoc.
+
+### `python` was not the project interpreter (2026-11-16)
+- **Symptom:** `ModuleNotFoundError: No module named 'httpx'` inside the backend container.
+- **Cause:** the container runs the app through `uv run`; the system `python` has no packages.
+- **Fix:** run scripts with `docker compose exec -T backend uv run --no-dev --no-sync python -`.
+- **Lesson:** in a `uv` project always run through `uv run`.
