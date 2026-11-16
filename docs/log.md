@@ -14,5 +14,6 @@ Three lines per working day: done, next, blocked.
 
 ## 2026-11-16
 - Done: E2.1 globe spike (#14): CesiumJS with Resium renders a graphite globe on Overview from a local Natural Earth outline; no token, no requests off `localhost`, no console output in dev or production. Fallback not needed. See `docs/decisions/002-globe.md`.
-- Next: E2.2 TypeScript orbit formula with parity test (#15).
+- Done: E2.2 TypeScript orbit formula with parity test (#15): `frontend/src/lib/orbit.ts` ports the engine; `data/fixtures/orbit_parity.json` (from `scripts.orbit_parity`) is checked by a backend unit test and a Vitest test, including the ±180° wrap.
+- Next: E2.3 (see the Sprint 2 issues).
 - Blocked: branch protection on `master`, as above.

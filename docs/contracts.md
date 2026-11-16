@@ -32,7 +32,8 @@ Ground longitude subtracts Earth rotation. At sim time `t` (minutes), with
 - `lon = RAAN + atan2(cos i · sin u, cos u) − 0.25·t`, wrapped into [−180, 180)
 
 A point is in the footprint when its great-circle angle from that position is at most
-`footprint_radius_deg`. See `backend/app/simulation/engine.py`.
+`footprint_radius_deg`. See `backend/app/simulation/engine.py`. The frontend ports the formula in
+`frontend/src/lib/orbit.ts`; both are checked against `data/fixtures/orbit_parity.json`.
 
 Resources: a capture needs battery above `MIN_BATTERY_PCT` and storage below 100; it
 costs the amounts above, and both values stay within 0–100.

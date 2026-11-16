@@ -42,12 +42,12 @@ backend/app/
   orchestration/   LangGraph graph, state, checkpointer
   mcp/             MCP client used by the agents
 backend/migrations/   Alembic environment and versions/
-backend/scripts/   seed, llm_spike, mcp_smoke
+backend/scripts/   seed, llm_spike, orbit_parity, mcp_smoke
 backend/tests/     unit/, integration/, e2e/, llm/
 mcp-servers/satellite-ops/   server.py, tools/, tests/
 frontend/scripts/  copy-static-assets (Cesium assets and map data into public/)
 frontend/src/      app/, components/{ui,layout,globe,fleet,missions,captures}/, lib/, stores/, hooks/, types/
-data/              satellite_profiles/, synthetic_incidents/, geographic/
+data/              satellite_profiles/, synthetic_incidents/, geographic/, fixtures/
 docs/              contracts, design-system, plan, log, decisions/
 ```
 - Dependencies point one way: `api` → `services` → `models`, `simulation`, `geospatial`. Routers hold no business logic.
@@ -95,6 +95,7 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Backend tests (integration tests need Postgres; set `TEST_DATABASE_URL` if it is not on `localhost:5432`) | `cd backend` then `uv run pytest` |
 | Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app scripts tests` |
 | Backend tests that need Ollama | `cd backend` then `uv run pytest -m llm` |
+| Regenerate the orbit parity fixture after changing the orbit formula or fleet | `cd backend` then `uv run python -m scripts.orbit_parity` |
 | Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
 | Copy the globe's static files into `frontend/public/` (`dev` and `build` do it first) | `pnpm --dir frontend assets` |
