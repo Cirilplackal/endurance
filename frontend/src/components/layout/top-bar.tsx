@@ -1,14 +1,23 @@
-// Top bar, 40 px: wordmark and breadcrumb. Sim clock, speed and link status arrive later.
+// Top bar, 40 px: wordmark, breadcrumb and link status. Sim clock and speed arrive later.
 "use client";
 
 import { usePathname } from "next/navigation";
 
+import { StatusMark, type StatusTone } from "@/components/ui/status-mark";
 import { findModule } from "@/lib/modules";
+import { useFleetStore, type LinkStatus } from "@/stores/fleet";
+
+const LINK_MARK: Record<LinkStatus, { tone: StatusTone; text: string }> = {
+  checking: { tone: "neutral", text: "Checking link" },
+  nominal: { tone: "ok", text: "Link nominal" },
+  down: { tone: "alert", text: "Link down" },
+};
 
 /** The bar across the top of every page. */
 export function TopBar() {
   const pathname = usePathname();
   const current = findModule(pathname);
+  const link = LINK_MARK[useFleetStore((state) => state.link)];
 
   return (
     <header className="col-span-2 flex items-center gap-4 border-b border-line bg-panel px-4">
@@ -20,6 +29,9 @@ export function TopBar() {
           {current.label}
         </nav>
       )}
+      <span className="ml-auto text-[11px] leading-4 text-ink-2">
+        <StatusMark tone={link.tone}>{link.text}</StatusMark>
+      </span>
     </header>
   );
 }

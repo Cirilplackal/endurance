@@ -46,3 +46,9 @@ export interface FleetResponse {
   simulated: true;
   satellites: FleetSatellite[];
 }
+
+/** Response of GET /health: whether the database and Ollama answer. */
+export interface HealthResponse {
+  db: "ok" | "down";
+  ollama: "ok" | "down";
+}
