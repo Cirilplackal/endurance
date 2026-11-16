@@ -14,6 +14,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import create_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.mcp.client import McpClient
 from app.services.hotspots import HotspotService
 from app.simulation.clock import SimClock
 
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.session_factory = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.http_client = httpx.AsyncClient()
         app.state.sim_clock = SimClock(settings.sim_speed)
+        app.state.mcp_client = McpClient(settings.mcp_satellite_ops_url)
         app.state.hotspot_service = HotspotService(
             app.state.http_client, settings.firms_map_key, settings.data_dir
         )

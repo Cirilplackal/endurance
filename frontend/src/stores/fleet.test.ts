@@ -30,7 +30,7 @@ beforeEach(() => {
 describe("useFleetStore.refresh", () => {
   it("stores the fleet and reports the link as nominal", async () => {
     api.getFleet.mockResolvedValue(makeFleet());
-    api.getHealth.mockResolvedValue({ db: "ok", ollama: "down" });
+    api.getHealth.mockResolvedValue({ db: "ok", ollama: "down", mcp: "ok" });
 
     await useFleetStore.getState().refresh();
 
@@ -42,7 +42,7 @@ describe("useFleetStore.refresh", () => {
 
   it("reports the link as down when the database is down", async () => {
     api.getFleet.mockResolvedValue(makeFleet());
-    api.getHealth.mockResolvedValue({ db: "down", ollama: "ok" });
+    api.getHealth.mockResolvedValue({ db: "down", ollama: "ok", mcp: "ok" });
 
     await useFleetStore.getState().refresh();
 
@@ -64,7 +64,7 @@ describe("useFleetStore.refresh", () => {
   it("clears a selection whose satellite is gone", async () => {
     useFleetStore.setState({ selectedSatelliteId: 99 });
     api.getFleet.mockResolvedValue(makeFleet());
-    api.getHealth.mockResolvedValue({ db: "ok", ollama: "ok" });
+    api.getHealth.mockResolvedValue({ db: "ok", ollama: "ok", mcp: "ok" });
 
     await useFleetStore.getState().refresh();
 
@@ -74,7 +74,7 @@ describe("useFleetStore.refresh", () => {
   it("keeps a selection that still exists", async () => {
     useFleetStore.setState({ selectedSatelliteId: 2 });
     api.getFleet.mockResolvedValue(makeFleet());
-    api.getHealth.mockResolvedValue({ db: "ok", ollama: "ok" });
+    api.getHealth.mockResolvedValue({ db: "ok", ollama: "ok", mcp: "ok" });
 
     await useFleetStore.getState().refresh();
 

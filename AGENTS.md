@@ -96,6 +96,7 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app scripts tests` |
 | Backend tests that need Ollama | `cd backend` then `uv run pytest -m llm` |
 | Regenerate the orbit parity fixture after changing the orbit formula or fleet | `cd backend` then `uv run python -m scripts.orbit_parity` |
+| Call all 5 MCP tools against the running stack and print pass or fail for each | `cd backend` then `uv run python -m scripts.mcp_smoke` |
 | Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
 | Copy the globe's static files into `frontend/public/` (`dev` and `build` do it first) | `pnpm --dir frontend assets` |

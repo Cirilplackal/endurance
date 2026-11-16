@@ -89,12 +89,18 @@ class FakeEngine:
         return FakeConnection()
 
 
-def ollama_transport(running: bool) -> httpx.MockTransport:
-    """Return a transport that answers like Ollama, or refuses the connection."""
+def ollama_transport(running: bool, mcp_running: bool = True) -> httpx.MockTransport:
+    """Return a transport that answers like Ollama (`/api/tags`) and the MCP server (`/health`).
+
+    Each is refused when its flag is false, so a test can stop one without the other.
+    """
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if not running:
+        is_mcp = request.url.path == "/health"
+        if not (mcp_running if is_mcp else running):
             raise httpx.ConnectError("connection refused", request=request)
+        if is_mcp:
+            return httpx.Response(200, json={"status": "ok"})
         return httpx.Response(200, json={"models": []})
 
     return httpx.MockTransport(handler)

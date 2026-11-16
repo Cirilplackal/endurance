@@ -7,8 +7,9 @@ This server has no database access and no simulation code.
 from typing import Any
 
 import httpx
-from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ValidationError
+
+from mcp_compat import ToolError
 
 # Seconds to wait for the backend before reporting it as not answering.
 TIMEOUT_S = 5.0

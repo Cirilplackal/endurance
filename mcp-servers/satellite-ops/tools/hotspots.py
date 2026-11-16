@@ -1,8 +1,7 @@
 """Hotspot tool: wildfire detections in a region."""
 
-from mcp.server.mcpserver import MCPServer
-
 from backend_client import BackendClient, parse
+from mcp_compat import MCPServer
 from models import HotspotList, RegionBbox
 
 

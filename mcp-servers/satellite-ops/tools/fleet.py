@@ -2,10 +2,10 @@
 
 from typing import Annotated
 
-from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from backend_client import BackendClient, parse
+from mcp_compat import MCPServer
 from models import SatelliteList, SatelliteStatus
 
 

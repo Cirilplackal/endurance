@@ -21,5 +21,11 @@ async def read_health(
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> HealthResponse:
-    """Report database and Ollama status; always 200 so the app stays usable."""
-    return await get_health(engine, client, settings.ollama_base_url, settings.health_timeout_s)
+    """Report database, Ollama and MCP status; always 200 so the app stays usable."""
+    return await get_health(
+        engine,
+        client,
+        settings.ollama_base_url,
+        settings.mcp_satellite_ops_url,
+        settings.health_timeout_s,
+    )
