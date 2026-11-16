@@ -113,6 +113,12 @@ is not tied to the current work (tooling, environment, a library limit), it live
 
 ## Local environment and tooling
 
+### mypy rejected `sorted(..., key=...)` inside `pytest.mark.parametrize` (E4.1, 2026-11-16)
+- **Symptom:** `Argument "key" to "sorted" has incompatible type ...; expected Callable[[object], ...]` on a parametrize argument, although the key function was correctly typed.
+- **Cause:** `parametrize` accepts a loose iterable of objects, so mypy infers the element type of an inline `sorted(...)` call as `object`, and the typed key no longer fits.
+- **Fix:** compute the sorted lists once at module level (`ALLOWED_SORTED = sorted(ALLOWED, key=_name)`) and pass the names to `parametrize`.
+- **Lesson:** build test data in typed variables first, then hand it to `parametrize`.
+
 ### Integration tests could not connect to the Docker Postgres (E2.4, 2026-11-16)
 - **Symptom:** `password authentication failed for user "endurance"`, even with the password from `.env`.
 - **Cause:** the Postgres volume was created with an older password; changing `.env` later does not change it.

@@ -2,6 +2,7 @@
 
 from app.models.base import Base
 from app.models.hotspot import Hotspot
+from app.models.mission import Mission
 from app.models.satellite import Satellite
 
-__all__ = ["Base", "Hotspot", "Satellite"]
+__all__ = ["Base", "Hotspot", "Mission", "Satellite"]

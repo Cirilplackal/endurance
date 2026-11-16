@@ -57,7 +57,8 @@ mode; (2) make the greedy planner primary and use the LLM only for summaries.
 
 ## Open points for Sprint 4
 - Priority needs a tighter prompt or a deterministic rule; the current output carries
-  little information.
+  little information. **Resolved in E4.1:** priority comes from the operator, as `priority` on
+  `POST /missions`, and is stored in `missions.priority`; the LLM no longer decides it.
 - 10 objectives is a small sample. Keep the spike script and rerun it when the model,
   prompt or schema changes.
 - Thinking mode was not measured. It is off because extraction does not need it and it

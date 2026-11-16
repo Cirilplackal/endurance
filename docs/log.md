@@ -27,5 +27,8 @@ Three lines per working day: done, next, blocked.
 - Done: E3.5 frontend (#29): hotspot markers on the globe (6 px outlined squares in `signal-fire`), a hotspot store refreshed every 60 s, a hotspot inspector with the source tag, the "N assets · N hotspots" count line, and shared selection (a hotspot clears the satellite and the reverse). Screenshots in `docs/screenshots/e3-5-hotspot-markers/`.
 - Issue: the first design asked for the whole world in one request; FIRMS answered with 25,445 rows and the 200 returned were all saturated at 367 K, so the map showed arbitrary fires. Fixed by asking for the eight watched regions separately (`lib/regions.ts`). See `docs/troubleshootings.md`.
 - Issue: Turbopack served stale CSS and threw `--globe-hotspot is not defined` after the branch switch. Fixed by saving a trivial edit to `globals.css` (same as the E2.3 entry).
-- Next: Sprint 4 (mission, agents, approval); the Sprint 3 goal is met.
+- Done: Sprint 3 is complete (E3.1 to E3.5).
+- Done: E4.1 mission model and lifecycle (#38): `missions` table and migration, `MissionStatus`, `Assignment`, `MissionPlan`, `SafetyIssue`, `SafetyReport`, `MissionCreate` and `MissionRead` schemas, and the pure transition table in `services/mission_states.py` (all 49 status pairs tested).
+- Issue: the contract's `missions` table had nowhere to keep the operator's `region_bbox` and `priority` while a mission is still a draft, because `spec` only exists after the Commander runs. Fixed by adding `region_bbox` and `priority` columns (contract updated). This also closes the priority open point in `docs/decisions/001-structured-output.md`.
+- Next: E4.2 safety checks and greedy fallback planner (#39).
 - Blocked: branch protection on `master`, as above.
