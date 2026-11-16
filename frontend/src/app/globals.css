@@ -35,6 +35,15 @@
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
+/* Globe colours, read at runtime by src/lib/design-tokens.ts because WebGL cannot use classes.
+   Each one points at a design token; no colour value is repeated. */
+:root {
+  --globe-canvas: var(--color-canvas);
+  --globe-land: var(--color-raised);
+  --globe-outline: var(--color-line-strong);
+  --globe-graticule: var(--color-line-faint);
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink-1);
