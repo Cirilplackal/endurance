@@ -20,5 +20,6 @@ Three lines per working day: done, next, blocked.
 - Done: E2.4 sim clock controls (#18): `GET /sim/clock`, a Zustand sim clock store (live, play, pause, speed) tested on a fake clock, the top-bar control with space-bar toggle, and the globe now reads sim time from the store.
 - Done: Sprint 2 is complete (E2.1 to E2.5).
 - Done: E3.1 hotspots and FIRMS (#25): `hotspots` table and migration, FIRMS adapter, 40 synthetic incidents, hotspot service with synthetic fallback and a 15-minute refetch window, seeded at startup.
-- Next: E3.2 pass finder (#26).
+- Done: E3.2 pass finder (#26): pure `simulation/pass_finder.py` (merges consecutive in-footprint steps; 4 satellites x 50 hotspots x 24 h in about 0.1 s), `services/passes.py`, `POST /internal/passes`.
+- Next: E3.3 MCP server with 5 tools (#27).
 - Blocked: branch protection on `master`, as above.

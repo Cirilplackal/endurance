@@ -179,11 +179,22 @@ storage are the stored values; `at` changes the position only.
 `speed` is simulated minutes per real second and `epoch` is sim time 0 (`SIM_EPOCH`). A client
 can follow the clock without polling: `sim_time_min + (now − response time) × speed`.
 
+`POST /internal/passes` searches from the current sim time for `window_min` minutes (default
+and maximum 1440). It uses the non-offline satellites and the 50 strongest stored hotspots
+inside `region_bbox`, and returns
+`{ "sim_time_min", "window_min", "simulated": true, "passes": [...] }`. Each pass is
+`{ satellite_id, hotspot_id, sensor_type, start_min, end_min, min_distance_deg }`: sim minutes
+for the first and last sampled step with the hotspot inside the footprint (0.5 minute steps, so
+up to one step of error), and the closest sampled distance in degrees. A pass under way at the
+start of the window begins at the window start; one cut off by its end ends at the last step.
+An invalid `region_bbox` returns 422 with the common error shape. See
+`backend/app/simulation/pass_finder.py`.
+
 Internal routes, used only by the MCP server:
 
 | Method and path | Purpose |
 |---|---|
-| `POST /internal/passes` | Body `{ region_bbox, window_min? }`; returns candidate passes |
+| `POST /internal/passes` | Body `{ region_bbox, window_min? }`; returns candidate passes, ordered by `start_min` |
 | `POST /internal/observations` | Body `{ mission_id, satellite_id, hotspot_id, at_min }`; records one capture |
 
 ## 7. MCP server: `satellite-ops`
@@ -197,7 +208,7 @@ the same port returns `{ "status": "ok" }` as a liveness check.
 | `list_satellites` | none | Satellites with capability, status, battery, storage |
 | `get_satellite_status` | `satellite_id: int` | One satellite with current position |
 | `get_hotspots` | `region_bbox` | Hotspots with source and confidence |
-| `find_passes` | `region_bbox`, `window_min?` | `[{ satellite_id, hotspot_id, start_min, sensor_type }]` |
+| `find_passes` | `region_bbox`, `window_min?` | `[{ satellite_id, hotspot_id, sensor_type, start_min, end_min, min_distance_deg }]` |
 | `simulate_observation` | `mission_id`, `satellite_id`, `hotspot_id`, `at_min` | The observation record |
 
 ## 8. Mission events (SSE)
