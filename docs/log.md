@@ -18,5 +18,7 @@ Three lines per working day: done, next, blocked.
 - Done: #16 fleet panel and link status (listed as E2.5; E2.3 depends on it): typed API client, Zustand fleet store with a 5 s refresh, `ui/` primitives (`Panel`, `KeyValue`, `Meter`, `StatusMark`, `ProvenanceTag`), fleet list, satellite inspector and top-bar link status.
 - Done: E2.3 satellites and orbit lines on the globe (#17): markers, callsign labels and orbit lines computed per frame with `lib/orbit.ts`, selection shared with the fleet panel, Simulated tag. Continuous rendering replaces render-on-demand.
 - Done: E2.4 sim clock controls (#18): `GET /sim/clock`, a Zustand sim clock store (live, play, pause, speed) tested on a fake clock, the top-bar control with space-bar toggle, and the globe now reads sim time from the store.
-- Next: E2.5 and the rest of Sprint 2 (see the open issues).
+- Done: Sprint 2 is complete (E2.1 to E2.5).
+- Done: E3.1 hotspots and FIRMS (#25): `hotspots` table and migration, FIRMS adapter, 40 synthetic incidents, hotspot service with synthetic fallback and a 15-minute refetch window, seeded at startup.
+- Next: E3.2 pass finder (#26).
 - Blocked: branch protection on `master`, as above.

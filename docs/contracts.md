@@ -80,6 +80,16 @@ Allowed mission transitions: `draft → planning → awaiting_approval → execu
 `id`, `lat`, `lon`, `brightness_k`, `confidence` (0–1), `detected_at`, `source`,
 `retrieved_at`, `simulated`
 
+Unique on `source`, `lat`, `lon` and `detected_at`. `brightness_k` is in kelvin. `source` is
+`firms` (`simulated` false) or `synthetic` (`simulated` true).
+
+Sources, in order: NASA FIRMS (VIIRS_SNPP_NRT, last day) when `FIRMS_MAP_KEY` is set and the call
+works; otherwise the synthetic incidents in `data/synthetic_incidents/incidents.geojson` (40
+points, 5 in each of 8 regions). FIRMS confidence maps to 0-1: `low` 0.15, `nominal` 0.55,
+`high` 0.9; a MODIS-style percent is divided by 100. A region is fetched from FIRMS at most
+once every 15 minutes. The backend seeds the synthetic incidents at startup if the table is
+empty. See `backend/app/geospatial/` and `backend/app/services/hotspots.py`.
+
 ### `missions`
 `id`, `objective` (text), `status`, `spec` (JSONB, `MissionSpec`), `plan` (JSONB,
 `MissionPlan`), `safety` (JSONB, `SafetyReport`), `report` (JSONB), `decision_note`,

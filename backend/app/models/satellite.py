@@ -4,25 +4,13 @@ See docs/contracts.md, section 4.
 """
 
 from datetime import datetime
-from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, Float, Integer, String, func
+from sqlalchemy import CheckConstraint, DateTime, Float, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base
+from app.models.base import Base, enum_column
 from app.schemas.mission import SensorType
 from app.schemas.satellite import SatelliteStatus
-
-
-def _enum_column(enum_cls: type[StrEnum], name: str) -> Enum:
-    """Store a StrEnum by value as VARCHAR with a CHECK, so new values need no ALTER TYPE."""
-    return Enum(
-        enum_cls,
-        name=name,
-        native_enum=False,
-        create_constraint=True,
-        values_callable=lambda cls: [member.value for member in cls],
-    )
 
 
 class Satellite(Base):
@@ -40,9 +28,9 @@ class Satellite(Base):
     name: Mapped[str] = mapped_column(String(50), unique=True)
     callsign: Mapped[str] = mapped_column(String(10), unique=True)
     capability: Mapped[str] = mapped_column(String(50))
-    sensor_type: Mapped[SensorType] = mapped_column(_enum_column(SensorType, "sensor_type"))
+    sensor_type: Mapped[SensorType] = mapped_column(enum_column(SensorType, "sensor_type"))
     status: Mapped[SatelliteStatus] = mapped_column(
-        _enum_column(SatelliteStatus, "satellite_status"),
+        enum_column(SatelliteStatus, "satellite_status"),
         server_default=SatelliteStatus.AVAILABLE.value,
     )
 
