@@ -45,8 +45,9 @@ backend/migrations/   Alembic environment and versions/
 backend/scripts/   seed, llm_spike, mcp_smoke
 backend/tests/     unit/, integration/, e2e/, llm/
 mcp-servers/satellite-ops/   server.py, tools/, tests/
+frontend/scripts/  copy-static-assets (Cesium assets and map data into public/)
 frontend/src/      app/, components/{ui,layout,globe,fleet,missions,captures}/, lib/, stores/, hooks/, types/
-data/              satellite_profiles/, synthetic_incidents/
+data/              satellite_profiles/, synthetic_incidents/, geographic/
 docs/              contracts, design-system, plan, log, decisions/
 ```
 - Dependencies point one way: `api` → `services` → `models`, `simulation`, `geospatial`. Routers hold no business logic.
@@ -96,6 +97,7 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Backend tests that need Ollama | `cd backend` then `uv run pytest -m llm` |
 | Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
+| Copy the globe's static files into `frontend/public/` (`dev` and `build` do it first) | `pnpm --dir frontend assets` |
 | Frontend checks | `cd frontend` then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
 
 Ollama is not part of Compose. Start it on the host (`ollama serve`) and pull the model once with `ollama pull qwen3:4b`.

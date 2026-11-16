@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Cesium's prebuilt workers, copied by scripts/copy-static-assets.mjs:
+    "public/cesium/**",
   ]),
 ]);
 

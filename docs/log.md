@@ -11,3 +11,8 @@ Three lines per working day: done, next, blocked.
 - Done: E1.6 fleet API (#6): `GET /fleet` and `GET /fleet/{id}` with positions from the engine, `?at=` for replay, `simulated: true` on every response. Sprint 1 is complete.
 - Next: Sprint 2, starting with E2.1; enable branch protection on `master` for E1.2.
 - Blocked: branch protection is unavailable on a private repository on the GitHub Free plan; needs a public repository or GitHub Pro.
+
+## 2026-11-16
+- Done: E2.1 globe spike (#14): CesiumJS with Resium renders a graphite globe on Overview from a local Natural Earth outline; no token, no requests off `localhost`, no console output in dev or production. Fallback not needed. See `docs/decisions/002-globe.md`.
+- Next: E2.2 TypeScript orbit formula with parity test (#15).
+- Blocked: branch protection on `master`, as above.

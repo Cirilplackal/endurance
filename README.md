@@ -13,7 +13,7 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 | Sprint | Goal | Status |
 |---|---|---|
 | 1 — Foundation and fleet simulation | The stack runs and the fleet is simulated | Done |
-| 2 — Globe and fleet view | Satellites orbit a 3D globe | Next |
+| 2 — Globe and fleet view | Satellites orbit a 3D globe | In progress |
 | 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Planned |
 | 4 — Mission, agents and approval | Agents plan a mission and wait for approval | Planned |
 | 5 — Execution and capture view | Approved missions execute; captures are shown live | Planned |
@@ -25,12 +25,13 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 - **API:** `GET /health`, `GET /fleet` and `GET /fleet/{id}`, with `?at=<sim minutes>` for replay. Every response is labelled `"simulated": true`.
 - **Local LLM:** a provider over `ChatOllama` for `qwen3:4b`, with a structured-output test recorded in `docs/decisions/001-structured-output.md`.
 - **Frontend:** the app shell (top bar and icon rail) in the graphite design system.
+- **Globe:** a 3D globe on the Overview page that rotates and zooms. It is drawn from a local Natural Earth land outline, with no map token and no network requests. See `docs/decisions/002-globe.md`.
 - **CI:** lint, type checks, tests and a production build on every push.
 
-Not built yet: the globe, wildfire data, MCP tools, agents, missions and captures.
+Not built yet: satellites on the globe, wildfire data, MCP tools, agents, missions and captures.
 
 ## Stack
-Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4 · Python 3.14, FastAPI,
+Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,
 SQLAlchemy, PostgreSQL 18 · LangGraph, LangChain, Ollama (`qwen3:4b`) · MCP Python SDK ·
 Docker Compose. Everything runs locally; no paid service is required.
 
@@ -47,6 +48,7 @@ Docker Compose. Everything runs locally; no paid service is required.
 - `docs/contracts.md` — data model, API and MCP tool contracts
 - `docs/design-system.md` — UI design system
 - `docs/plan.md` — Phase 1 plan
+- `docs/decisions/` — decision notes, one per spike or structural choice
 
 ## Setup
 Needs Docker, Node.js 26 (`.nvmrc`) with pnpm, uv, and Ollama running on the host.
@@ -54,7 +56,7 @@ Needs Docker, Node.js 26 (`.nvmrc`) with pnpm, uv, and Ollama running on the hos
 1. Copy `.env.example` to `.env`.
 2. Start Postgres, the backend and the MCP server: `docker compose up --build`. The backend migrates the database and seeds the four satellites on every start.
 3. Check the stack: `curl http://localhost:8000/health` returns `{"db":"ok","ollama":"ok"}`.
-4. Start the frontend: `pnpm --dir frontend install`, then `pnpm --dir frontend dev`, and open `http://localhost:3000`.
+4. Start the frontend: `pnpm --dir frontend install`, then `pnpm --dir frontend dev`, and open `http://localhost:3000`. `dev` and `build` first copy the globe's static files into `frontend/public/`; the globe needs a browser with WebGL.
 
 Test and lint commands are listed in `AGENTS.md`.
 
