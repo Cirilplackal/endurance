@@ -12,3 +12,5 @@ class HealthResponse(BaseModel):
 
     db: DependencyStatus
     ollama: DependencyStatus
+    # The satellite-ops MCP server that agents use for every tool call.
+    mcp: DependencyStatus

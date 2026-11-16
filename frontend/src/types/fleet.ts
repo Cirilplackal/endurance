@@ -47,10 +47,11 @@ export interface FleetResponse {
   satellites: FleetSatellite[];
 }
 
-/** Response of GET /health: whether the database and Ollama answer. */
+/** Response of GET /health: whether the database, Ollama and the MCP server answer. */
 export interface HealthResponse {
   db: "ok" | "down";
   ollama: "ok" | "down";
+  mcp: "ok" | "down";
 }
 
 /** Response of GET /sim/clock: lets a client follow the backend sim clock without polling. */

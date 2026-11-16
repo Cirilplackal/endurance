@@ -23,5 +23,6 @@ Three lines per working day: done, next, blocked.
 - Done: E3.2 pass finder (#26): pure `simulation/pass_finder.py` (merges consecutive in-footprint steps; 4 satellites x 50 hotspots x 24 h in about 0.1 s), `services/passes.py`, `POST /internal/passes`.
 - Done: E3.3 MCP server with 5 tools (#27): `list_satellites`, `get_satellite_status`, `get_hotspots`, `find_passes`, `simulate_observation` with typed schemas and clear tool errors; backend `simulation/observation.py` and `POST /internal/observations` (a preview in Sprint 3). `get_hotspots` needs `GET /hotspots` from E3.5.
 - Done: E3.5 part 1 (#29): backend `GET /hotspots` (refreshes a region, source-pure answers, 422 on a bad `bbox`); the MCP `get_hotspots` tool now works end to end. The frontend globe markers are still to do.
-- Next: E3.4 backend MCP client (#28), then the frontend part of E3.5.
+- Done: E3.4 backend MCP client (#28): `app/mcp/client.py` (10 s timeout, one retry on a refused connection, typed errors, every call recorded through `record_call`, `langchain_tools()`), `mcp` in `GET /health`, `scripts/mcp_smoke.py`, and an in-process client-to-server-to-backend integration test. The server code now runs under mcp 1.x and 2.x.
+- Next: the frontend part of E3.5 (hotspot markers), then Sprint 4.
 - Blocked: branch protection on `master`, as above.

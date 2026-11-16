@@ -13,10 +13,10 @@ afterEach(() => {
 
 describe("api client", () => {
   it("fetches /health", async () => {
-    const fetchMock = respond(200, { db: "ok", ollama: "down" });
+    const fetchMock = respond(200, { db: "ok", ollama: "down", mcp: "ok" });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(getHealth()).resolves.toEqual({ db: "ok", ollama: "down" });
+    await expect(getHealth()).resolves.toEqual({ db: "ok", ollama: "down", mcp: "ok" });
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/health$/);
   });
 

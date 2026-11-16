@@ -6,11 +6,11 @@ the backend through `BackendClient` and returns what the backend said, typed.
 
 import os
 
-from mcp.server.mcpserver import MCPServer
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from backend_client import BackendClient
+from mcp_compat import MCPServer
 from tools import fleet, hotspots, observation, passes
 
 SERVER_NAME = "satellite-ops"

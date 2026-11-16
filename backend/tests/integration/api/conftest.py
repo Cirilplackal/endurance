@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -36,13 +37,13 @@ def firms_transport() -> httpx.MockTransport:
 
 
 @pytest.fixture
-async def client(
+async def app(
     database_url: str,
     session: AsyncSession,
     firms_key: str,
     firms_transport: httpx.MockTransport,
-) -> AsyncIterator[httpx.AsyncClient]:
-    """HTTP client for the app: seeded satellites and synthetic hotspots, a stepping sim clock."""
+) -> FastAPI:
+    """The app on the test database: seeded satellites and synthetic hotspots, a stepping clock."""
     settings = Settings(_env_file=None, database_url=database_url)
     await seed_satellites(session, load_profiles(settings.data_dir))
     app = create_app(settings)
@@ -59,6 +60,12 @@ async def client(
     )
     await hotspots.seed_if_empty(session)
     app.dependency_overrides[get_hotspot_service] = lambda: hotspots
+    return app
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    """HTTP client for `app`."""
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://backend.test") as client:
         yield client

@@ -22,7 +22,7 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 ### What works today
 - **Local stack:** `docker compose up --build` starts PostgreSQL, the FastAPI backend and the satellite-ops MCP server (five tools for the fleet, hotspots, passes and simulated observations, at `http://localhost:8100/mcp`), then migrates the database and seeds the fleet.
 - **Fleet simulation:** deterministic satellite positions, sensor footprint test, and battery and storage rules in `backend/app/simulation/`.
-- **API:** `GET /health`, `GET /fleet`, `GET /fleet/{id}` (with `?at=<sim minutes>` for replay) and `GET /sim/clock` and `GET /hotspots?bbox=w,s,e,n`, plus the internal `POST /internal/passes` that finds when each satellite will fly over hotspots in a region. Every response is labelled `"simulated": true`.
+- **API:** `GET /health` (database, Ollama and MCP server), `GET /fleet`, `GET /fleet/{id}` (with `?at=<sim minutes>` for replay) and `GET /sim/clock` and `GET /hotspots?bbox=w,s,e,n`, plus the internal `POST /internal/passes` that finds when each satellite will fly over hotspots in a region. Every response is labelled `"simulated": true`.
 - **Local LLM:** a provider over `ChatOllama` for `qwen3:4b`, with a structured-output test recorded in `docs/decisions/001-structured-output.md`.
 - **Frontend:** the app shell (top bar and icon rail) in the graphite design system.
 - **Globe:** a 3D globe on the Overview page that rotates and zooms. It is drawn from a local Natural Earth land outline, with no map token and no network requests. See `docs/decisions/002-globe.md`.
@@ -32,7 +32,7 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 - **Fleet panel:** beside the globe, a list of the four satellites with status, battery and storage, and an inspector for the selected one. The top bar shows "Link nominal" or "Link down". Data comes from `GET /fleet`, refreshed every 5 seconds, and is labelled Simulated.
 - **CI:** lint, type checks, tests and a production build on every push.
 
-Not built yet: hotspot markers on the globe, the backend MCP client, agents, missions and captures.
+Not built yet: hotspot markers on the globe, agents, missions and captures.
 
 ## Stack
 Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,

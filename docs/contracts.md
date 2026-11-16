@@ -154,7 +154,7 @@ Base URL `http://localhost:8000`. Errors use one shape:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health` | `{ "db": "ok"|"down", "ollama": "ok"|"down" }`; always 200 |
+| `GET /health` | `{ "db": "ok"|"down", "ollama": "ok"|"down", "mcp": "ok"|"down" }`; always 200 |
 | `GET /fleet` | All satellites with orbital elements, position, resources, `sim_time_min` |
 | `GET /fleet/{id}` | One satellite; 404 if unknown |
 | `GET /sim/clock` | `{ sim_time_min, speed, epoch, simulated }`: the backend sim clock |
@@ -165,6 +165,10 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /missions/{id}/observations` | Captures for the mission |
 | `GET /missions/{id}/events` | Server-sent events stream of mission events |
 | `GET /missions/{id}/audit` | Audit trail |
+
+`GET /health` checks the database with a query, Ollama through its model list, and the MCP
+server through its `/health` route (on the host and port of `MCP_SATELLITE_OPS_URL`), each
+with `HEALTH_TIMEOUT_S`. A stopped service reads `down`; the response is still 200.
 
 `GET /fleet` and `GET /fleet/{id}` accept `?at=<sim minutes>` for tests and replay.
 Without it they use the current sim time. `at` must be a finite number.
@@ -225,7 +229,9 @@ shapes of section 4. `data_size_mb` is 120 optical, 250 radar, 40 thermal, 20 we
 ## 7. MCP server: `satellite-ops`
 
 Streamable HTTP at `http://localhost:8100/mcp`. Thin adapter over the backend API.
-Every call is logged as an `audit_events` row of kind `tool_call`. `GET /health` on
+Every call is logged as an `audit_events` row of kind `tool_call`. Until that table exists
+(Sprint 6), the backend client logs each call (tool, argument summary, duration in
+milliseconds, outcome) through one function, `record_call` in `backend/app/mcp/client.py`. `GET /health` on
 the same port returns `{ "status": "ok" }` as a liveness check.
 
 | Tool | Input | Output |
