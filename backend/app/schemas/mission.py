@@ -113,6 +113,7 @@ class MissionRead(BaseModel):
     safety: SafetyReport | None
     report: dict[str, Any] | None
     decision_note: str | None
+    error: str | None
     created_at: datetime
     updated_at: datetime
     # The whole fleet and every plan are simulated; the label is part of every response.

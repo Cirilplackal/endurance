@@ -7,15 +7,15 @@ simulated satellites to detect and monitor wildfires, under human supervision.
 > telemetry and observations are simulated. It does not control real spacecraft.
 
 ## Status
-Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
+Phase 1 is in progress: sprint 3 of 6 is complete. Scope and sprint goals are in
 `docs/plan.md`; current work is in the [issues](../../issues).
 
 | Sprint | Goal | Status |
 |---|---|---|
 | 1 — Foundation and fleet simulation | The stack runs and the fleet is simulated | Done |
-| 2 — Globe and fleet view | Satellites orbit a 3D globe | In progress |
-| 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Planned |
-| 4 — Mission, agents and approval | Agents plan a mission and wait for approval | Planned |
+| 2 — Globe and fleet view | Satellites orbit a 3D globe | Done |
+| 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Done |
+| 4 — Mission, agents and approval | Agents plan a mission and wait for approval | In progress |
 | 5 — Execution and capture view | Approved missions execute; captures are shown live | Planned |
 | 6 — Report, audit and demo | Mission report, audit trail and demo | Planned |
 
@@ -31,9 +31,10 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 - **Hotspots:** the globe draws fires as 6 px outlined squares in `signal-fire`, from eight watched fire-prone regions (northern California, Amazon basin, Portugal, central Africa, Siberia, south-east Australia, Kalimantan, Alberta), refreshed every 60 seconds. Click one to see its position, brightness (K), confidence, detection time and source in the inspector: "NASA FIRMS" for real data, "Simulated" for the synthetic fallback. A count line on the globe reads "4 assets · N hotspots", with dashes if the backend is down. Choosing a hotspot clears the selected satellite, and the reverse.
 - **Sim clock:** the top bar shows `SIM yyyy-mm-dd hh:mm:ssZ` with play and pause (or the space bar), speeds 1×, 60×, 300× and 1200×, and a Live control. Live follows the backend clock from one `GET /sim/clock` reading, with no polling; choosing a speed or pausing switches to a local clock. With reduced motion set in the operating system, the view starts paused.
 - **Fleet panel:** beside the globe, a list of the four satellites with status, battery and storage, and an inspector for the selected one. The top bar shows "Link nominal" or "Link down". Data comes from `GET /fleet`, refreshed every 5 seconds, and is labelled Simulated.
+- **Mission workflow (backend only for now):** a LangGraph graph with an approval pause, checkpointed in PostgreSQL. A mission runs to `awaiting_approval` and waits; approving it continues the run, rejecting it ends it, and a restart loses nothing. The nodes are stubs until E4.4; there is no API route or page yet (E4.5, E4.6).
 - **CI:** lint, type checks, tests and a production build on every push.
 
-Not built yet: agents, missions and captures.
+Not built yet: the agents, the mission API and page, and captures.
 
 ## Stack
 Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,

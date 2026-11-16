@@ -113,6 +113,12 @@ is not tied to the current work (tooling, environment, a library limit), it live
 
 ## Local environment and tooling
 
+### psycopg refused the Windows event loop in async tests (E4.3, 2026-11-16)
+- **Symptom:** the LangGraph checkpointer waited 10 s and raised `PoolTimeout`; the log said `Psycopg cannot use the 'ProactorEventLoop' to run in async mode`.
+- **Cause:** the Postgres checkpointer uses `psycopg`, not `asyncpg`, and psycopg's async mode needs a selector event loop. Windows defaults to the proactor loop. Linux (CI, Docker) is not affected.
+- **Fix:** `tests/conftest.py` implements `pytest_asyncio_loop_factories` and returns `asyncio.SelectorEventLoop` on Windows. The app itself is unchanged because it runs in Docker.
+- **Lesson:** a second Postgres driver brings its own platform limits; run the integration tests on the same OS family the app runs on, or pin the loop in the test setup. The loop setting is not needed to run the stack with `docker compose`.
+
 ### mypy rejected `sorted(..., key=...)` inside `pytest.mark.parametrize` (E4.1, 2026-11-16)
 - **Symptom:** `Argument "key" to "sorted" has incompatible type ...; expected Callable[[object], ...]` on a parametrize argument, although the key function was correctly typed.
 - **Cause:** `parametrize` accepts a loose iterable of objects, so mypy infers the element type of an inline `sorted(...)` call as `object`, and the typed key no longer fits.

@@ -1,0 +1,31 @@
+"""The state that flows through the mission graph, and the decision that resumes it.
+
+Everything in it is plain JSON, because LangGraph saves it in the checkpoint after every step.
+"""
+
+from typing import Any, TypedDict
+
+
+class Decision(TypedDict):
+    """The operator's answer at the approval pause."""
+
+    approved: bool
+    note: str | None
+
+
+class MissionState(TypedDict, total=False):
+    """One mission's progress. A key is absent until the node that fills it has run."""
+
+    mission_id: int
+    objective: str
+    # [west, south, east, north] in degrees; operator input.
+    region_bbox: list[float]
+    priority: str
+    # MissionSpec, MissionPlan, SafetyReport and the closing report, as JSON.
+    spec: dict[str, Any]
+    plan: dict[str, Any]
+    safety: dict[str, Any]
+    report: dict[str, Any]
+    decision: Decision
+    # A node that returns this stops the mission as failed; a node that raises does the same.
+    error: str
