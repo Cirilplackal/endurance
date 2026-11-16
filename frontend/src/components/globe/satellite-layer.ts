@@ -1,5 +1,5 @@
 // Satellites and orbit lines on the globe, drawn from the fleet store and the orbit formula.
-// Positions are computed every frame from orbital elements; no request is made per frame.
+// Positions are computed every frame from orbital elements and the sim clock store; no request is made per frame.
 import {
   ArcType,
   CallbackProperty,
@@ -15,9 +15,9 @@ import {
   type Viewer,
 } from "cesium";
 
-import { displaySimTimeMin } from "@/lib/display-clock";
 import { fleetShapeKey, orbitLine, satelliteMarker, type SatelliteMarker } from "@/lib/globe-entities";
 import { useFleetStore } from "@/stores/fleet";
+import { useSimClockStore } from "@/stores/sim-clock";
 import type { FleetSatellite } from "@/types/fleet";
 
 import { createMarkerImage, type MarkerImage } from "./marker-image";
@@ -57,13 +57,12 @@ export function addSatelliteLayer(viewer: Viewer, style: SatelliteLayerStyle): (
   const lines = new Map<number, Cartesian3[]>();
   let satellites: FleetSatellite[] = [];
   let shapeKey = "";
-  let anchor: { simMin: number; startMs: number } | null = null;
   let added: Entity[] = [];
 
   /** Recomputes every marker and orbit line for the display sim time. */
   const update = () => {
-    if (!anchor) return;
-    const tMin = displaySimTimeMin(anchor.simMin, performance.now() - anchor.startMs);
+    const tMin = useSimClockStore.getState().currentSimTimeMin();
+    if (tMin === null) return;
     const selectedId = useFleetStore.getState().selectedSatelliteId;
     for (const sat of satellites) {
       markers.set(sat.id, satelliteMarker(sat, tMin, sat.id === selectedId));
@@ -120,7 +119,6 @@ export function addSatelliteLayer(viewer: Viewer, style: SatelliteLayerStyle): (
   const sync = () => {
     const fleet = useFleetStore.getState().fleet;
     if (!fleet) return;
-    if (!anchor) anchor = { simMin: fleet.sim_time_min, startMs: performance.now() };
     satellites = fleet.satellites;
     const key = fleetShapeKey(satellites);
     if (key === shapeKey) return;

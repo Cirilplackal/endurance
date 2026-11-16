@@ -12,6 +12,7 @@ const pathname = vi.hoisted(() => ({ current: "/" }));
 vi.mock("@/lib/api", () => ({
   getFleet: () => new Promise(() => {}),
   getHealth: () => new Promise(() => {}),
+  getSimClock: () => new Promise(() => {}),
 }));
 
 vi.mock("next/navigation", () => ({

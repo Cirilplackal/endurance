@@ -147,6 +147,7 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /health` | `{ "db": "ok"|"down", "ollama": "ok"|"down" }`; always 200 |
 | `GET /fleet` | All satellites with orbital elements, position, resources, `sim_time_min` |
 | `GET /fleet/{id}` | One satellite; 404 if unknown |
+| `GET /sim/clock` | `{ sim_time_min, speed, epoch, simulated }`: the backend sim clock |
 | `GET /hotspots?bbox=w,s,e,n` | Hotspots in a region, with `source` and `retrieved_at` |
 | `POST /missions` | Body `{ objective, region_bbox }`; starts planning; returns the mission |
 | `GET /missions/{id}` | Mission with spec, plan, safety, status, report |
@@ -163,6 +164,10 @@ ordered by `id`. Each satellite carries every `satellites` column plus
 `"position": { "lat_deg": float, "lon_deg": float }` and `"simulated": true`.
 `GET /fleet/{id}` returns one such satellite with `sim_time_min` added. Battery and
 storage are the stored values; `at` changes the position only.
+
+`GET /sim/clock` returns `{ "sim_time_min": float, "speed": float, "epoch": iso8601, "simulated": true }`.
+`speed` is simulated minutes per real second and `epoch` is sim time 0 (`SIM_EPOCH`). A client
+can follow the clock without polling: `sim_time_min + (now − response time) × speed`.
 
 Internal routes, used only by the MCP server:
 
