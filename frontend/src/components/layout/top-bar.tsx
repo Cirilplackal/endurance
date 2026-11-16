@@ -1,8 +1,9 @@
-// Top bar, 40 px: wordmark, breadcrumb and link status. Sim clock and speed arrive later.
+// Top bar, 40 px: wordmark, breadcrumb, sim clock and link status.
 "use client";
 
 import { usePathname } from "next/navigation";
 
+import { SimClock } from "@/components/layout/sim-clock";
 import { StatusMark, type StatusTone } from "@/components/ui/status-mark";
 import { findModule } from "@/lib/modules";
 import { useFleetStore, type LinkStatus } from "@/stores/fleet";
@@ -29,7 +30,10 @@ export function TopBar() {
           {current.label}
         </nav>
       )}
-      <span className="ml-auto text-[11px] leading-4 text-ink-2">
+      <div className="ml-auto text-[11px] leading-4">
+        <SimClock />
+      </div>
+      <span className="text-[11px] leading-4 text-ink-2">
         <StatusMark tone={link.tone}>{link.text}</StatusMark>
       </span>
     </header>

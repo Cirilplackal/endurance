@@ -52,3 +52,13 @@ export interface HealthResponse {
   db: "ok" | "down";
   ollama: "ok" | "down";
 }
+
+/** Response of GET /sim/clock: lets a client follow the backend sim clock without polling. */
+export interface SimClockResponse {
+  // Sim minutes since `epoch` when the response was made.
+  sim_time_min: number;
+  // Simulated minutes per real second.
+  speed: number;
+  epoch: string;
+  simulated: true;
+}

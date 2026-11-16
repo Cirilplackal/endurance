@@ -1,5 +1,5 @@
 // Typed client for the backend routes the frontend uses. See docs/contracts.md, section 6.
-import type { FleetResponse, FleetSatellite, HealthResponse } from "@/types/fleet";
+import type { FleetResponse, FleetSatellite, HealthResponse, SimClockResponse } from "@/types/fleet";
 
 /** Base URL of the backend; set NEXT_PUBLIC_API_URL in `.env`. */
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -55,4 +55,9 @@ export function getSatellite(
   signal?: AbortSignal,
 ): Promise<FleetSatellite & { sim_time_min: number }> {
   return getJson(`/fleet/${id}`, signal);
+}
+
+/** GET /sim/clock. */
+export function getSimClock(signal?: AbortSignal): Promise<SimClockResponse> {
+  return getJson("/sim/clock", signal);
 }
