@@ -2,9 +2,17 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useFleetStore } from "@/stores/fleet";
+
 import { AppShell } from "./app-shell";
 
 const pathname = vi.hoisted(() => ({ current: "/" }));
+
+// The shell polls the fleet; keep these tests off the network.
+vi.mock("@/lib/api", () => ({
+  getFleet: () => new Promise(() => {}),
+  getHealth: () => new Promise(() => {}),
+}));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname.current,
@@ -46,5 +54,16 @@ describe("AppShell", () => {
     render(<AppShell>page body</AppShell>);
 
     expect(screen.getByRole("main")).toHaveTextContent("page body");
+  });
+
+  it.each([
+    ["nominal", "Link nominal"],
+    ["down", "Link down"],
+  ] as const)("shows the %s link status in the top bar", (link, text) => {
+    useFleetStore.setState({ link });
+
+    render(<AppShell>content</AppShell>);
+
+    expect(screen.getByRole("banner")).toHaveTextContent(text);
   });
 });
