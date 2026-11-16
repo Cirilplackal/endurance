@@ -158,7 +158,7 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /fleet` | All satellites with orbital elements, position, resources, `sim_time_min` |
 | `GET /fleet/{id}` | One satellite; 404 if unknown |
 | `GET /sim/clock` | `{ sim_time_min, speed, epoch, simulated }`: the backend sim clock |
-| `GET /hotspots?bbox=w,s,e,n` | Hotspots in a region, with `source` and `retrieved_at` |
+| `GET /hotspots?bbox=w,s,e,n` | Refreshes a region and returns its hotspots, each with `source`, `retrieved_at` and `simulated`; without `bbox`, the stored hotspots |
 | `POST /missions` | Body `{ objective, region_bbox }`; starts planning; returns the mission |
 | `GET /missions/{id}` | Mission with spec, plan, safety, status, report |
 | `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }` |
@@ -178,6 +178,18 @@ storage are the stored values; `at` changes the position only.
 `GET /sim/clock` returns `{ "sim_time_min": float, "speed": float, "epoch": iso8601, "simulated": true }`.
 `speed` is simulated minutes per real second and `epoch` is sim time 0 (`SIM_EPOCH`). A client
 can follow the clock without polling: `sim_time_min + (now − response time) × speed`.
+
+`GET /hotspots` returns `{ "retrieved_at": iso8601 | null, "hotspots": [...] }`, at most 200, strongest
+first (`brightness_k`, then `confidence`). Each hotspot has every `hotspots` column
+(`id`, `lat`, `lon`, `brightness_k`, `confidence`, `detected_at`, `source`, `retrieved_at`,
+`simulated`). With `bbox=west,south,east,north` (degrees, west may exceed east across the
+antimeridian) the backend refreshes that region first: FIRMS if a key is set and the call works
+(at most once per region every 15 minutes), otherwise the synthetic incidents. It then returns
+only hotspots from the source it used, so real and synthetic fires are never mixed in one
+answer; `retrieved_at` is when that region's data was retrieved. Without `bbox` it makes no
+FIRMS call and returns the stored hotspots of every source, with `retrieved_at` the latest
+among them (null if there are none). An invalid `bbox` (not four finite numbers, out of range,
+or south not below north) returns 422 with the common error shape.
 
 `POST /internal/passes` searches from the current sim time for `window_min` minutes (default
 and maximum 1440). It uses the non-offline satellites and the 50 strongest stored hotspots
@@ -220,7 +232,7 @@ the same port returns `{ "status": "ok" }` as a liveness check.
 |---|---|---|
 | `list_satellites` | none | `{ sim_time_min, simulated, satellites }`: capability, status, battery, storage |
 | `get_satellite_status` | `satellite_id: int` | One satellite with orbit, footprint and current position |
-| `get_hotspots` | `region_bbox` | `{ retrieved_at, hotspots }`, each with `source`, `confidence`, `simulated` (calls `GET /hotspots`, added in E3.5) |
+| `get_hotspots` | `region_bbox` | `{ retrieved_at, hotspots }`, each with `source`, `confidence`, `simulated` (calls `GET /hotspots`) |
 | `find_passes` | `region_bbox`, `window_min?` | `[{ satellite_id, hotspot_id, sensor_type, start_min, end_min, min_distance_deg }]` |
 | `simulate_observation` | `satellite_id`, `hotspot_id`, `at_min`, `mission_id?` | A preview observation with `persisted: false` (Sprint 3) |
 

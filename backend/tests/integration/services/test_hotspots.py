@@ -251,3 +251,17 @@ def test_app_starts_when_the_database_is_unreachable() -> None:
 
     with TestClient(create_app(settings)) as client:
         assert client.get("/sim/clock").status_code == 200
+
+
+async def test_list_can_be_limited_to_one_source(session: AsyncSession) -> None:
+    service = _service(FakeFirms())
+    await service.seed_if_empty(session)
+    await service.refresh(session, CALIFORNIA)
+
+    synthetic = await service.list_hotspots(session, CALIFORNIA, source=HotspotSource.SYNTHETIC)
+    firms = await service.list_hotspots(session, CALIFORNIA, source=HotspotSource.FIRMS)
+    both = await service.list_hotspots(session, CALIFORNIA)
+
+    assert len(synthetic) == 5
+    assert len(firms) == 2
+    assert len(both) == 7
