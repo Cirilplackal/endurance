@@ -1,5 +1,5 @@
 // Maps fleet data at a sim time to what the globe draws: marker position, label and orbit line.
-import { orbitTrack, position } from "@/lib/orbit";
+import { orbitRing, position } from "@/lib/orbit";
 import type { FleetSatellite } from "@/types/fleet";
 
 /** Points in one orbit line; 120 steps is about 3 degrees of orbit each. */
@@ -43,10 +43,10 @@ export function satelliteMarker(sat: FleetSatellite, tMin: number, selected: boo
   };
 }
 
-/** Returns the orbit line of `sat` from sim time `tMin` (minutes) for one orbit, at its altitude. */
+/** Returns the closed orbit ring through `sat` at sim time `tMin` (minutes), at its altitude. */
 export function orbitLine(sat: FleetSatellite, tMin: number): OrbitLinePoint[] {
   const altitudeM = sat.altitude_km * 1000;
-  return orbitTrack(sat, tMin, ORBIT_LINE_STEPS).map(({ latDeg, lonDeg }) => ({
+  return orbitRing(sat, tMin, ORBIT_LINE_STEPS).map(({ latDeg, lonDeg }) => ({
     latDeg,
     lonDeg,
     altitudeM,

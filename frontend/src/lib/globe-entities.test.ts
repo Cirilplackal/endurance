@@ -48,7 +48,7 @@ describe("satelliteMarker", () => {
 });
 
 describe("orbitLine", () => {
-  it("has steps + 1 points at the satellite altitude and starts at the satellite", () => {
+  it("is a closed ring at the satellite altitude that starts at the satellite", () => {
     const sat = makeSatellite({ altitude_km: 670 });
 
     const line = orbitLine(sat, 30);
@@ -57,6 +57,7 @@ describe("orbitLine", () => {
     expect(line.every((p) => p.altitudeM === 670_000)).toBe(true);
     expect(line[0].latDeg).toBe(position(sat, 30).latDeg);
     expect(line[0].lonDeg).toBe(position(sat, 30).lonDeg);
+    expect(line[ORBIT_LINE_STEPS].latDeg).toBeCloseTo(line[0].latDeg, 6);
   });
 });
 

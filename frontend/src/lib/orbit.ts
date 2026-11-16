@@ -17,19 +17,23 @@ export function wrapLongitudeDeg(lonDeg: number): number {
   return ((((lonDeg + 180) % 360) + 360) % 360) - 180;
 }
 
-/** Returns the point directly below `sat` at sim time `tMin` (minutes). */
-export function position(sat: OrbitElements, tMin: number): GroundPoint {
-  // 1. Angle travelled along the orbit from the ascending node.
-  const alongRad = sat.phase_rad + (2 * Math.PI * tMin) / sat.period_min;
+/** Ground point under an orbit angle `alongRad` (radians), with the Earth turned `earthDeg` (degrees) east. */
+function groundPoint(sat: OrbitElements, alongRad: number, earthDeg: number): GroundPoint {
   const inclinationRad = sat.inclination_deg * RAD_PER_DEG;
 
-  // 2. Tilt the orbit plane by the inclination: latitude peaks at the inclination.
+  // 1. Tilt the orbit plane by the inclination: latitude peaks at the inclination.
   const latRad = Math.asin(Math.sin(inclinationRad) * Math.sin(alongRad));
   const nodeOffsetRad = Math.atan2(Math.cos(inclinationRad) * Math.sin(alongRad), Math.cos(alongRad));
 
-  // 3. The Earth turns east under the orbit, so the ground track drifts west.
-  const lonDeg = sat.raan_deg + nodeOffsetRad / RAD_PER_DEG - EARTH_ROTATION_DEG_PER_MIN * tMin;
+  // 2. The Earth turns east under the orbit, so the ground track drifts west.
+  const lonDeg = sat.raan_deg + nodeOffsetRad / RAD_PER_DEG - earthDeg;
   return { latDeg: latRad / RAD_PER_DEG, lonDeg: wrapLongitudeDeg(lonDeg) };
+}
+
+/** Returns the point directly below `sat` at sim time `tMin` (minutes). */
+export function position(sat: OrbitElements, tMin: number): GroundPoint {
+  const alongRad = sat.phase_rad + (2 * Math.PI * tMin) / sat.period_min;
+  return groundPoint(sat, alongRad, EARTH_ROTATION_DEG_PER_MIN * tMin);
 }
 
 /** Returns `steps + 1` points of one full orbit starting at `tMin` (minutes), first equal to `position`. */
@@ -38,4 +42,20 @@ export function orbitTrack(sat: OrbitElements, tMin: number, steps: number): Gro
     throw new RangeError("steps must be a positive integer");
   }
   return Array.from({ length: steps + 1 }, (_, i) => position(sat, tMin + (i * sat.period_min) / steps));
+}
+
+/**
+ * Returns `steps + 1` points of the closed orbit through the satellite at `tMin` (minutes), with
+ * the Earth held still at that time. The first and last points equal `position`. Unlike
+ * `orbitTrack`, the ring does not run ahead of the satellite, so it reads as a fixed orbit.
+ */
+export function orbitRing(sat: OrbitElements, tMin: number, steps: number): GroundPoint[] {
+  if (!Number.isInteger(steps) || steps < 1) {
+    throw new RangeError("steps must be a positive integer");
+  }
+  const alongNowRad = sat.phase_rad + (2 * Math.PI * tMin) / sat.period_min;
+  const earthDeg = EARTH_ROTATION_DEG_PER_MIN * tMin;
+  return Array.from({ length: steps + 1 }, (_, i) =>
+    groundPoint(sat, alongNowRad + (2 * Math.PI * i) / steps, earthDeg),
+  );
 }
