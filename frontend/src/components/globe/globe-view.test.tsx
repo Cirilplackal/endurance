@@ -35,4 +35,10 @@ describe("GlobeView", () => {
 
     expect(dynamicOptions.ssr).toBe(false);
   });
+
+  it("shows a Simulated tag on the globe", () => {
+    render(<GlobeView />);
+
+    expect(screen.getByRole("region", { name: "Globe" })).toHaveTextContent("Simulated");
+  });
 });

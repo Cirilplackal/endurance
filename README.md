@@ -26,10 +26,11 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 - **Local LLM:** a provider over `ChatOllama` for `qwen3:4b`, with a structured-output test recorded in `docs/decisions/001-structured-output.md`.
 - **Frontend:** the app shell (top bar and icon rail) in the graphite design system.
 - **Globe:** a 3D globe on the Overview page that rotates and zooms. It is drawn from a local Natural Earth land outline, with no map token and no network requests. See `docs/decisions/002-globe.md`.
+- **Satellites:** the four satellites move along their orbit lines on the globe, drawn in the browser from the same orbit formula as the backend. Click one, or its row in the fleet panel, to select it. Until the sim clock controls arrive, the globe advances 5 simulated minutes per second.
 - **Fleet panel:** beside the globe, a list of the four satellites with status, battery and storage, and an inspector for the selected one. The top bar shows "Link nominal" or "Link down". Data comes from `GET /fleet`, refreshed every 5 seconds, and is labelled Simulated.
 - **CI:** lint, type checks, tests and a production build on every push.
 
-Not built yet: satellites on the globe (the fleet panel works without them), wildfire data, MCP tools, agents, missions and captures.
+Not built yet: sim clock controls, wildfire data, MCP tools, agents, missions and captures.
 
 ## Stack
 Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,

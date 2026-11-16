@@ -6,11 +6,12 @@ import { Color, ImageryLayer, Viewer as CesiumViewer } from "cesium";
 import { useEffect, useMemo, useState } from "react";
 import { Viewer, type CesiumComponentRef } from "resium";
 
-import { readGlobeColour } from "@/lib/design-tokens";
+import { readGlobeColour, readMonoFont } from "@/lib/design-tokens";
 
 import { createLandImageryProvider } from "./land-imagery";
 import { landPolygons, type LandPolygon } from "./land-tile";
 import { addLimbOutline } from "./limb-outline";
+import { addSatelliteLayer } from "./satellite-layer";
 
 import "cesium/Build/Cesium/Widgets/widgets.css";
 
@@ -90,6 +91,15 @@ export default function GlobeScene() {
 
   useEffect(() => (viewer ? styleScene(viewer) : undefined), [viewer]);
 
+  useEffect(() => {
+    if (!viewer) return undefined;
+    return addSatelliteLayer(viewer, {
+      ink: readGlobeColour("ink"),
+      select: readGlobeColour("select"),
+      font: readMonoFont(),
+    });
+  }, [viewer]);
+
   if (failed) {
     return (
       <p role="alert" className="p-6 text-ink-2">
@@ -108,8 +118,6 @@ export default function GlobeScene() {
       skyBox={false}
       skyAtmosphere={false}
       scene3DOnly
-      requestRenderMode
-      maximumRenderTimeChange={Infinity}
       animation={false}
       timeline={false}
       baseLayerPicker={false}
