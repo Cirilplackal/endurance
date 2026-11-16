@@ -12,12 +12,12 @@ from tests.factories import ollama_transport
 
 def pytest_asyncio_loop_factories(
     config: pytest.Config, item: pytest.Item
-) -> Mapping[str, Callable[[], asyncio.AbstractEventLoop]] | None:
+) -> Mapping[str, Callable[[], asyncio.AbstractEventLoop]]:
     """On Windows use the selector loop: psycopg, which the LangGraph checkpointer needs, refuses
-    the default proactor loop. Elsewhere keep the default."""
+    the default proactor loop. Elsewhere use the default loop."""
     if sys.platform == "win32":
         return {"selector": asyncio.SelectorEventLoop}
-    return None
+    return {"default": asyncio.new_event_loop}
 
 
 @pytest.fixture
