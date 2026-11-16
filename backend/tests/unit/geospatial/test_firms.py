@@ -10,7 +10,7 @@ from app.geospatial.firms import FirmsError, fetch_hotspots, parse_firms_csv
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
 BBOX = (-123.0, 39.0, -121.0, 41.0)
 
-# A VIIRS_SNPP_NRT response as FIRMS sends it (trimmed to three rows).
+# A VIIRS_NOAA21_NRT response as FIRMS sends it (trimmed to three rows).
 HEADER = (
     "latitude,longitude,bright_ti4,scan,track,acq_date,acq_time,satellite,instrument,"
     "confidence,version,bright_ti5,frp,daynight"
@@ -87,7 +87,7 @@ async def test_fetch_requests_the_area_csv_url_and_parses_the_answer() -> None:
 
     assert len(hotspots) == 3
     assert str(seen[0].url) == (
-        "https://firms.modaps.eosdis.nasa.gov/api/area/csv/KEY123/VIIRS_SNPP_NRT/"
+        "https://firms.modaps.eosdis.nasa.gov/api/area/csv/KEY123/VIIRS_NOAA21_NRT/"
         "-123.0,39.0,-121.0,41.0/1"
     )
 
