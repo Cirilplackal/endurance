@@ -169,6 +169,7 @@ class TestMissionRead:
             "safety": None,
             "report": None,
             "decision_note": None,
+            "error": None,
             "created_at": NOW,
             "updated_at": NOW,
         }
@@ -201,6 +202,14 @@ class TestMissionRead:
         assert mission.spec == spec
         assert mission.plan == _plan()
         assert mission.safety == _safety()
+
+    def test_a_failed_mission_carries_its_error(self) -> None:
+        row = self._row(status="failed", error="RuntimeError: planner exploded")
+
+        mission = MissionRead.model_validate(row)
+
+        assert mission.status is MissionStatus.FAILED
+        assert mission.error == "RuntimeError: planner exploded"
 
     def test_unknown_status_is_rejected(self) -> None:
         with pytest.raises(ValidationError):

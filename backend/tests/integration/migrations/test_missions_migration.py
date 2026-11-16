@@ -20,6 +20,18 @@ def _table_names(connection: Connection) -> list[str]:
     return inspect(connection).get_table_names()
 
 
+def _mission_columns(connection: Connection) -> list[str]:
+    return [column["name"] for column in inspect(connection).get_columns("missions")]
+
+
+async def _list_mission_columns(database_url: str) -> list[str]:
+    engine = create_async_engine(database_url)
+    async with engine.connect() as connection:
+        columns = await connection.run_sync(_mission_columns)
+    await engine.dispose()
+    return columns
+
+
 async def _list_tables(database_url: str) -> list[str]:
     engine = create_async_engine(database_url)
     async with engine.connect() as connection:
@@ -41,6 +53,18 @@ def test_missions_migration_reverses_and_reapplies_cleanly(fresh_database_url: s
 
     command.upgrade(config, "head")
     assert "missions" in asyncio.run(_list_tables(fresh_database_url))
+
+
+def test_the_error_column_is_added_and_removed_by_revision_0004(fresh_database_url: str) -> None:
+    config = alembic_config(fresh_database_url)
+    command.upgrade(config, "head")
+    assert "error" in asyncio.run(_list_mission_columns(fresh_database_url))
+
+    command.downgrade(config, "0003")
+    assert "error" not in asyncio.run(_list_mission_columns(fresh_database_url))
+
+    command.upgrade(config, "head")
+    assert "error" in asyncio.run(_list_mission_columns(fresh_database_url))
 
 
 def test_downgrading_to_base_removes_every_table(fresh_database_url: str) -> None:

@@ -15,7 +15,9 @@ from app.core.db import create_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.mcp.client import McpClient
+from app.orchestration.checkpointer import MissionCheckpointer
 from app.services.hotspots import HotspotService
+from app.services.mission_runner import MissionRunner
 from app.simulation.clock import SimClock
 
 
@@ -26,6 +28,14 @@ async def _seed_hotspots(app: FastAPI) -> None:
             await app.state.hotspot_service.seed_if_empty(session)
     except Exception:  # noqa: BLE001 - any failure here must not stop the app from starting
         logging.getLogger(__name__).warning("could not seed hotspots", exc_info=True)
+
+
+async def _recover_missions(app: FastAPI) -> None:
+    """Continue the missions a crash left mid-run. The app starts without Postgres too."""
+    try:
+        await app.state.mission_runner.recover()
+    except Exception:  # noqa: BLE001 - any failure here must not stop the app from starting
+        logging.getLogger(__name__).warning("could not recover missions", exc_info=True)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -44,8 +54,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.hotspot_service = HotspotService(
             app.state.http_client, settings.firms_map_key, settings.data_dir
         )
+        app.state.mission_runner = MissionRunner(
+            app.state.session_factory, MissionCheckpointer(settings.database_url)
+        )
         await _seed_hotspots(app)
+        await _recover_missions(app)
         yield
+        await app.state.mission_runner.close()
         await app.state.http_client.aclose()
         await app.state.engine.dispose()
 

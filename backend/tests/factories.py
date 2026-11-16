@@ -1,7 +1,8 @@
-"""Test doubles: a fake database engine, an offline Ollama transport, fake LLMs and sim clocks."""
+"""Test doubles: a fake engine, Ollama transport, fake LLMs, sim clocks and graph nodes."""
 
 from datetime import timedelta
 from types import TracebackType
+from typing import Any
 
 import httpx
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
@@ -9,6 +10,16 @@ from pydantic import BaseModel
 
 from app.llm.provider import LLMOutputError
 from app.models import Satellite
+from app.orchestration.graph import (
+    GraphNodes,
+    Node,
+    stub_commander_parse,
+    stub_commander_report,
+    stub_execute,
+    stub_planner_allocate,
+    stub_safety_validate,
+)
+from app.orchestration.state import MissionState
 from app.schemas.mission import SensorType
 from app.schemas.satellite import SatelliteStatus
 from app.simulation.clock import SimClock, sim_datetime
@@ -132,3 +143,24 @@ def orion(**overrides: object) -> Satellite:
         "updated_at": sim_datetime(0.0),
     }
     return Satellite(**(values | overrides))
+
+
+def recording_nodes(calls: list[str], **replacements: Node) -> GraphNodes:
+    """The stub nodes, each noting its name in `calls` before it runs; `replacements` swap one."""
+    stubs: dict[str, Node] = {
+        "commander_parse": stub_commander_parse,
+        "planner_allocate": stub_planner_allocate,
+        "safety_validate": stub_safety_validate,
+        "execute": stub_execute,
+        "commander_report": stub_commander_report,
+    }
+    stubs.update(replacements)
+
+    def record(name: str, node: Node) -> Node:
+        async def run(state: MissionState) -> dict[str, Any]:
+            calls.append(name)
+            return await node(state)
+
+        return run
+
+    return GraphNodes(**{name: record(name, node) for name, node in stubs.items()})

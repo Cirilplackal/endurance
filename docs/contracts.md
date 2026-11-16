@@ -94,13 +94,14 @@ empty. See `backend/app/geospatial/` and `backend/app/services/hotspots.py`.
 ### `missions`
 `id`, `objective` (text), `status`, `region_bbox` (JSONB, `[west, south, east, north]`),
 `priority`, `spec` (JSONB, `MissionSpec`), `plan` (JSONB, `MissionPlan`), `safety` (JSONB,
-`SafetyReport`), `report` (JSONB), `decision_note`, `created_at`, `updated_at`
+`SafetyReport`), `report` (JSONB), `decision_note`, `error`, `created_at`, `updated_at`
 
 `status` is one of the seven mission statuses (section 3), stored as text with a CHECK and
 defaulting to `draft`. `region_bbox` and `priority` are the operator's input, kept in their own
 columns because `spec` only exists after the commander has run; the LLM never sets them.
 `priority` is `low`, `normal` (default) or `high`. `spec`, `plan`, `safety` and `report` are
-null until their step has run. Allowed status moves are enforced by
+null until their step has run. `error` is null unless the mission failed; then it holds
+`ExceptionType: message` (migration `0004`). Allowed status moves are enforced by
 `backend/app/services/mission_states.py`; the database only checks the status values.
 
 ### `observations`
@@ -116,7 +117,9 @@ weather `{ "cloud_cover_pct": float, "wind_kph": float, "wind_dir_deg": float }`
 `id`, `mission_id`, `kind`, `actor` (agent name, tool name, or `operator`), `summary`,
 `payload` (JSONB), `created_at`
 
-LangGraph checkpoint tables are created by the Postgres checkpointer.
+LangGraph checkpoint tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
+`checkpoint_migrations`) are created by the Postgres checkpointer on its first use, in the same
+database. They are not Alembic-managed. The thread ID of a run is the mission ID.
 
 ## 5. Agent schemas
 
@@ -164,6 +167,7 @@ class MissionRead(BaseModel):            # what the API returns
     safety: SafetyReport | None
     report: dict | None
     decision_note: str | None
+    error: str | None
     created_at: datetime
     updated_at: datetime
     simulated: Literal[True] = True
@@ -202,6 +206,42 @@ above the minimum before a capture: a plan that passes the safety check can alwa
 `id`), and each required capability, it takes the earliest pass (ties by satellite ID) that
 keeps the whole plan valid under `validate_plan`, and stops at `MAX_PLAN_ASSIGNMENTS`. It never
 raises; with no usable pass it returns an empty plan. The same inputs always give the same plan.
+
+### Mission graph and runner
+
+`backend/app/orchestration/graph.py` builds the LangGraph graph; every mission is one run of it:
+
+```
+commander_parse -> planner_allocate -> safety_validate -> await_approval -> execute -> commander_report
+                                                              |
+                                                       reject: end, no execute
+```
+
+`MissionState` (`orchestration/state.py`) is plain JSON: `mission_id`, `objective`, `region_bbox`,
+`priority` (the operator's input), `spec`, `plan`, `safety`, `report` (each filled by its node),
+`decision` (`{approved, note}`) and `error`. The five nodes other than `await_approval` come from
+`GraphNodes`, whose defaults are stubs with fixed output (an empty greedy plan, a passing safety
+report); #41, Sprint 5 and Sprint 6 replace them. `await_approval` calls LangGraph's `interrupt`
+with `{mission_id, plan, safety}` and resumes with the operator's `Decision`.
+
+`orchestration/checkpointer.py` (`MissionCheckpointer`) saves the state after every step with the
+Postgres saver, over a `psycopg` pool on the app's own database (the asyncpg URL is turned into a
+plain one). It connects on first use, so the app still starts without Postgres.
+
+`services/mission_runner.py` (`MissionRunner`) keeps the `missions` row in step with the run:
+
+| Call | Does |
+|---|---|
+| `start(mission_id)` | `draft -> planning` (under a row lock), then runs the graph in the background up to the pause |
+| `resume(mission_id, "approve" \| "reject", note)` | `awaiting_approval -> executing` or `rejected` and stores `decision_note` first, so a second decision is refused with `invalid_transition` (409); then continues the run in the background |
+| `recover()` | at startup, continues every mission in `planning` or `executing` from its checkpoint (or starts it again if no checkpoint exists) |
+
+Each node's `spec`, `plan`, `safety` or `report` is written to the row as soon as the node
+finishes; the row becomes `awaiting_approval` when the graph pauses and `completed` when
+`commander_report` ends. A node that raises, or returns an `error`, ends the mission as `failed`
+with `error` set. Stopping the app cancels the runs in flight and changes no status, so
+`recover()` continues them on the next start. Running a node twice after a crash is possible, so
+the real nodes must be safe to repeat.
 
 `MissionSpec` validation: `objective` is not empty; `region_bbox` longitudes are within
 ±180 and latitudes within ±90 with south < north (west may exceed east across the
