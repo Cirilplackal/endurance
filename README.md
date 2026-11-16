@@ -22,7 +22,7 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 ### What works today
 - **Local stack:** `docker compose up --build` starts PostgreSQL, the FastAPI backend and a placeholder MCP server, then migrates the database and seeds the fleet.
 - **Fleet simulation:** deterministic satellite positions, sensor footprint test, and battery and storage rules in `backend/app/simulation/`.
-- **API:** `GET /health`, `GET /fleet`, `GET /fleet/{id}` (with `?at=<sim minutes>` for replay) and `GET /sim/clock`. Every response is labelled `"simulated": true`.
+- **API:** `GET /health`, `GET /fleet`, `GET /fleet/{id}` (with `?at=<sim minutes>` for replay) and `GET /sim/clock`, plus the internal `POST /internal/passes` that finds when each satellite will fly over hotspots in a region. Every response is labelled `"simulated": true`.
 - **Local LLM:** a provider over `ChatOllama` for `qwen3:4b`, with a structured-output test recorded in `docs/decisions/001-structured-output.md`.
 - **Frontend:** the app shell (top bar and icon rail) in the graphite design system.
 - **Globe:** a 3D globe on the Overview page that rotates and zooms. It is drawn from a local Natural Earth land outline, with no map token and no network requests. See `docs/decisions/002-globe.md`.
