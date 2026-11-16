@@ -1,0 +1,645 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "northern_california",
+    "brightness_k": 356.4,
+    "confidence": 0.92,
+    "minute_of_day": 35
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.572,
+     40.743
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "northern_california",
+    "brightness_k": 374.6,
+    "confidence": 0.52,
+    "minute_of_day": 650
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.931,
+     40.129
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "northern_california",
+    "brightness_k": 336.7,
+    "confidence": 0.89,
+    "minute_of_day": 500
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -121.975,
+     40.589
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "northern_california",
+    "brightness_k": 373.7,
+    "confidence": 0.87,
+    "minute_of_day": 460
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -121.902,
+     40.027
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "northern_california",
+    "brightness_k": 366.7,
+    "confidence": 0.9,
+    "minute_of_day": 250
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -121.799,
+     39.713
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "amazon_basin",
+    "brightness_k": 354.7,
+    "confidence": 0.8,
+    "minute_of_day": 1175
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -60.855,
+     -8.193
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "amazon_basin",
+    "brightness_k": 334.9,
+    "confidence": 0.79,
+    "minute_of_day": 100
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -59.916,
+     -8.845
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "amazon_basin",
+    "brightness_k": 370.7,
+    "confidence": 0.85,
+    "minute_of_day": 1430
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -60.106,
+     -7.391
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "amazon_basin",
+    "brightness_k": 372.8,
+    "confidence": 0.79,
+    "minute_of_day": 1130
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -60.885,
+     -7.367
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "amazon_basin",
+    "brightness_k": 349.8,
+    "confidence": 0.52,
+    "minute_of_day": 1045
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -59.34,
+     -8.246
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "portugal",
+    "brightness_k": 397.7,
+    "confidence": 0.51,
+    "minute_of_day": 560
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -8.142,
+     40.352
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "portugal",
+    "brightness_k": 396.3,
+    "confidence": 0.88,
+    "minute_of_day": 315
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -8.815,
+     40.569
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "portugal",
+    "brightness_k": 391.8,
+    "confidence": 0.84,
+    "minute_of_day": 560
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -7.15,
+     40.968
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "portugal",
+    "brightness_k": 383.1,
+    "confidence": 0.59,
+    "minute_of_day": 1380
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -7.954,
+     39.939
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "portugal",
+    "brightness_k": 355.4,
+    "confidence": 0.72,
+    "minute_of_day": 1190
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -7.637,
+     40.097
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "central_africa",
+    "brightness_k": 354.8,
+    "confidence": 0.94,
+    "minute_of_day": 280
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     22.736,
+     3.527
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "central_africa",
+    "brightness_k": 352.3,
+    "confidence": 0.51,
+    "minute_of_day": 585
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     22.144,
+     3.353
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "central_africa",
+    "brightness_k": 373.7,
+    "confidence": 0.73,
+    "minute_of_day": 665
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     22.182,
+     3.065
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "central_africa",
+    "brightness_k": 366.4,
+    "confidence": 0.57,
+    "minute_of_day": 80
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     21.542,
+     4.88
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "central_africa",
+    "brightness_k": 372.9,
+    "confidence": 0.54,
+    "minute_of_day": 1045
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     22.342,
+     4.197
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "siberia",
+    "brightness_k": 375.7,
+    "confidence": 0.74,
+    "minute_of_day": 320
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     104.547,
+     57.187
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "siberia",
+    "brightness_k": 371.6,
+    "confidence": 0.81,
+    "minute_of_day": 555
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     105.931,
+     58.412
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "siberia",
+    "brightness_k": 374.6,
+    "confidence": 0.87,
+    "minute_of_day": 185
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     104.15,
+     58.825
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "siberia",
+    "brightness_k": 352.9,
+    "confidence": 0.57,
+    "minute_of_day": 585
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     104.528,
+     58.436
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "siberia",
+    "brightness_k": 378.4,
+    "confidence": 0.63,
+    "minute_of_day": 1180
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     105.197,
+     58.588
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "southeast_australia",
+    "brightness_k": 355.6,
+    "confidence": 0.61,
+    "minute_of_day": 140
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     147.715,
+     -37.447
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "southeast_australia",
+    "brightness_k": 360.6,
+    "confidence": 0.73,
+    "minute_of_day": 5
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     147.836,
+     -37.862
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "southeast_australia",
+    "brightness_k": 372.2,
+    "confidence": 0.56,
+    "minute_of_day": 1220
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     147.891,
+     -37.527
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "southeast_australia",
+    "brightness_k": 361.5,
+    "confidence": 0.87,
+    "minute_of_day": 125
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     146.597,
+     -37.372
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "southeast_australia",
+    "brightness_k": 393.9,
+    "confidence": 0.85,
+    "minute_of_day": 920
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     146.832,
+     -37.526
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "kalimantan",
+    "brightness_k": 375.6,
+    "confidence": 0.93,
+    "minute_of_day": 1005
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     114.042,
+     -2.74
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "kalimantan",
+    "brightness_k": 391.5,
+    "confidence": 0.8,
+    "minute_of_day": 800
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     113.582,
+     -1.916
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "kalimantan",
+    "brightness_k": 390.1,
+    "confidence": 0.86,
+    "minute_of_day": 190
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     114.702,
+     -1.031
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "kalimantan",
+    "brightness_k": 337.5,
+    "confidence": 0.89,
+    "minute_of_day": 80
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     113.231,
+     -1.646
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "kalimantan",
+    "brightness_k": 396.2,
+    "confidence": 0.72,
+    "minute_of_day": 185
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     114.608,
+     -2.6
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "alberta",
+    "brightness_k": 334.6,
+    "confidence": 0.93,
+    "minute_of_day": 1010
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -114.438,
+     55.785
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "alberta",
+    "brightness_k": 382.2,
+    "confidence": 0.83,
+    "minute_of_day": 410
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -115.227,
+     54.733
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "alberta",
+    "brightness_k": 338.1,
+    "confidence": 0.94,
+    "minute_of_day": 785
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -114.545,
+     55.007
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "alberta",
+    "brightness_k": 387.2,
+    "confidence": 0.59,
+    "minute_of_day": 190
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -114.995,
+     54.197
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "region": "alberta",
+    "brightness_k": 361.4,
+    "confidence": 0.78,
+    "minute_of_day": 565
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -115.235,
+     55.582
+    ]
+   }
+  }
+ ]
+}

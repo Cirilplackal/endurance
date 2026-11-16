@@ -1,5 +1,6 @@
 """App factory: settings, logging, error handlers, shared clients and routers."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,7 +14,17 @@ from app.core.config import Settings, get_settings
 from app.core.db import create_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.services.hotspots import HotspotService
 from app.simulation.clock import SimClock
+
+
+async def _seed_hotspots(app: FastAPI) -> None:
+    """Store the synthetic incidents if the table is empty. The app starts without Postgres too."""
+    try:
+        async with app.state.session_factory() as session:
+            await app.state.hotspot_service.seed_if_empty(session)
+    except Exception:  # noqa: BLE001 - any failure here must not stop the app from starting
+        logging.getLogger(__name__).warning("could not seed hotspots", exc_info=True)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -28,6 +39,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.session_factory = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.http_client = httpx.AsyncClient()
         app.state.sim_clock = SimClock(settings.sim_speed)
+        app.state.hotspot_service = HotspotService(
+            app.state.http_client, settings.firms_map_key, settings.data_dir
+        )
+        await _seed_hotspots(app)
         yield
         await app.state.http_client.aclose()
         await app.state.engine.dispose()
