@@ -24,7 +24,24 @@ def _refuse(request: httpx.Request) -> httpx.Response:
 
 
 @pytest.fixture
-async def client(database_url: str, session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
+def firms_key() -> str:
+    """The FIRMS key the app is configured with; empty means synthetic hotspots only."""
+    return ""
+
+
+@pytest.fixture
+def firms_transport() -> httpx.MockTransport:
+    """The transport the hotspot service uses for FIRMS; the default refuses every request."""
+    return httpx.MockTransport(_refuse)
+
+
+@pytest.fixture
+async def client(
+    database_url: str,
+    session: AsyncSession,
+    firms_key: str,
+    firms_transport: httpx.MockTransport,
+) -> AsyncIterator[httpx.AsyncClient]:
     """HTTP client for the app: seeded satellites and synthetic hotspots, a stepping sim clock."""
     settings = Settings(_env_file=None, database_url=database_url)
     await seed_satellites(session, load_profiles(settings.data_dir))
@@ -36,9 +53,9 @@ async def client(database_url: str, session: AsyncSession) -> AsyncIterator[http
 
     app.dependency_overrides[get_session] = _session
     app.dependency_overrides[get_sim_clock] = lambda: clock
-    # No FIRMS key and a transport that refuses every request: hotspots are synthetic only.
+    # By default no FIRMS key and a transport that refuses every request: synthetic only.
     hotspots = HotspotService(
-        httpx.AsyncClient(transport=httpx.MockTransport(_refuse)), "", settings.data_dir
+        httpx.AsyncClient(transport=firms_transport), firms_key, settings.data_dir
     )
     await hotspots.seed_if_empty(session)
     app.dependency_overrides[get_hotspot_service] = lambda: hotspots

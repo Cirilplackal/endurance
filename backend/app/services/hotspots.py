@@ -35,11 +35,13 @@ def _utc_now() -> datetime:
 
 @dataclass(frozen=True)
 class RefreshOutcome:
-    """What a refresh did: the source used, rows stored, and why."""
+    """What a refresh did: the source used, rows stored, why, and the data's retrieval time."""
 
     source: HotspotSource
     stored: int
     reason: str
+    # When the region's data was retrieved: now, or the earlier FIRMS fetch that was reused.
+    at: datetime
 
 
 class HotspotService:
@@ -69,7 +71,7 @@ class HotspotService:
             last = self._fetched_at.get(bbox)
             if last is not None and now - last < REFETCH_WINDOW:
                 return self._log(
-                    RefreshOutcome(HotspotSource.FIRMS, 0, "fetched within 15 minutes")
+                    RefreshOutcome(HotspotSource.FIRMS, 0, "fetched within 15 minutes", last)
                 )
             try:
                 found = await firms.fetch_hotspots(self._client, self._map_key, bbox, now)
@@ -78,22 +80,28 @@ class HotspotService:
             else:
                 self._fetched_at[bbox] = now
                 stored = await self._upsert(session, found)
-                return self._log(RefreshOutcome(HotspotSource.FIRMS, stored, "FIRMS answered"))
+                return self._log(RefreshOutcome(HotspotSource.FIRMS, stored, "FIRMS answered", now))
         else:
             reason = "no FIRMS_MAP_KEY; using synthetic"
 
         # 2. Fall back to the synthetic incidents inside the region.
         incidents = synthetic.load_synthetic_hotspots(self._data_dir, now, bbox)
         stored = await self._upsert(session, incidents)
-        return self._log(RefreshOutcome(HotspotSource.SYNTHETIC, stored, reason))
+        return self._log(RefreshOutcome(HotspotSource.SYNTHETIC, stored, reason, now))
 
     async def list_hotspots(
-        self, session: AsyncSession, bbox: Bbox | None = None, limit: int = DEFAULT_LIMIT
+        self,
+        session: AsyncSession,
+        bbox: Bbox | None = None,
+        limit: int = DEFAULT_LIMIT,
+        source: HotspotSource | None = None,
     ) -> list[HotspotRead]:
-        """Return stored hotspots, inside `bbox` when given, strongest first."""
+        """Return stored hotspots, strongest first; inside `bbox` and from `source` when given."""
         query = select(Hotspot).order_by(
             Hotspot.brightness_k.desc(), Hotspot.confidence.desc(), Hotspot.id
         )
+        if source is not None:
+            query = query.where(Hotspot.source == source)
         if bbox is not None:
             west, south, east, north = bbox
             query = query.where(Hotspot.lat.between(south, north))
