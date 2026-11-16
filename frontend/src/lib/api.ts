@@ -1,5 +1,6 @@
 // Typed client for the backend routes the frontend uses. See docs/contracts.md, section 6.
 import type { FleetResponse, FleetSatellite, HealthResponse, SimClockResponse } from "@/types/fleet";
+import type { Bbox, HotspotsResponse } from "@/types/hotspot";
 
 /** Base URL of the backend; set NEXT_PUBLIC_API_URL in `.env`. */
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -60,4 +61,9 @@ export function getSatellite(
 /** GET /sim/clock. */
 export function getSimClock(signal?: AbortSignal): Promise<SimClockResponse> {
   return getJson("/sim/clock", signal);
+}
+
+/** GET /hotspots?bbox=...: refreshes that region and returns its hotspots. */
+export function getHotspots(bbox: Bbox, signal?: AbortSignal): Promise<HotspotsResponse> {
+  return getJson(`/hotspots?bbox=${bbox.join(",")}`, signal);
 }

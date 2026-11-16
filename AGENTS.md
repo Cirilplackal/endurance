@@ -46,7 +46,7 @@ backend/scripts/   seed, llm_spike, orbit_parity, mcp_smoke
 backend/tests/     unit/, integration/, e2e/, llm/
 mcp-servers/satellite-ops/   server.py, tools/, tests/
 frontend/scripts/  copy-static-assets (Cesium assets and map data into public/)
-frontend/src/      app/, components/{ui,layout,globe,fleet,missions,captures}/, lib/, stores/, hooks/, types/
+frontend/src/      app/, components/{ui,layout,globe,fleet,hotspots,missions,captures}/, lib/, stores/, hooks/, types/
 data/              satellite_profiles/, synthetic_incidents/, geographic/, fixtures/
 docs/              contracts, design-system, plan, log, decisions/
 ```

@@ -10,6 +10,7 @@ import { readGlobeColour, readMonoFont } from "@/lib/design-tokens";
 
 import { createLandImageryProvider } from "./land-imagery";
 import { landPolygons, type LandPolygon } from "./land-tile";
+import { addHotspotLayer } from "./hotspot-layer";
 import { addLimbOutline } from "./limb-outline";
 import { addSatelliteLayer } from "./satellite-layer";
 
@@ -93,11 +94,19 @@ export default function GlobeScene() {
 
   useEffect(() => {
     if (!viewer) return undefined;
-    return addSatelliteLayer(viewer, {
+    const removeSatellites = addSatelliteLayer(viewer, {
       ink: readGlobeColour("ink"),
       select: readGlobeColour("select"),
       font: readMonoFont(),
     });
+    const removeHotspots = addHotspotLayer(viewer, {
+      fire: readGlobeColour("hotspot"),
+      select: readGlobeColour("select"),
+    });
+    return () => {
+      removeHotspots();
+      removeSatellites();
+    };
   }, [viewer]);
 
   if (failed) {

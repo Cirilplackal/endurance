@@ -8,7 +8,8 @@ export type GlobeColour =
   | "outline" // `line-strong`: coastline and globe outline
   | "graticule" // `line-faint`: latitude and longitude grid
   | "ink" // `ink-1`: satellites and orbit lines
-  | "select"; // `signal-select`: the selected satellite
+  | "select" // `signal-select`: the selected satellite or hotspot
+  | "hotspot"; // `signal-fire`: hotspots, and nothing else
 
 /** Returns a globe colour as a CSS colour string, such as `#0a0c0f`. Browser only. */
 export function readGlobeColour(colour: GlobeColour): string {

@@ -24,5 +24,8 @@ Three lines per working day: done, next, blocked.
 - Done: E3.3 MCP server with 5 tools (#27): `list_satellites`, `get_satellite_status`, `get_hotspots`, `find_passes`, `simulate_observation` with typed schemas and clear tool errors; backend `simulation/observation.py` and `POST /internal/observations` (a preview in Sprint 3). `get_hotspots` needs `GET /hotspots` from E3.5.
 - Done: E3.5 part 1 (#29): backend `GET /hotspots` (refreshes a region, source-pure answers, 422 on a bad `bbox`); the MCP `get_hotspots` tool now works end to end. The frontend globe markers are still to do.
 - Done: E3.4 backend MCP client (#28): `app/mcp/client.py` (10 s timeout, one retry on a refused connection, typed errors, every call recorded through `record_call`, `langchain_tools()`), `mcp` in `GET /health`, `scripts/mcp_smoke.py`, and an in-process client-to-server-to-backend integration test. The server code now runs under mcp 1.x and 2.x.
-- Next: the frontend part of E3.5 (hotspot markers), then Sprint 4.
+- Done: E3.5 frontend (#29): hotspot markers on the globe (6 px outlined squares in `signal-fire`), a hotspot store refreshed every 60 s, a hotspot inspector with the source tag, the "N assets · N hotspots" count line, and shared selection (a hotspot clears the satellite and the reverse). Screenshots in `docs/screenshots/e3-5-hotspot-markers/`.
+- Issue: the first design asked for the whole world in one request; FIRMS answered with 25,445 rows and the 200 returned were all saturated at 367 K, so the map showed arbitrary fires. Fixed by asking for the eight watched regions separately (`lib/regions.ts`). See `docs/troubleshootings.md`.
+- Issue: Turbopack served stale CSS and threw `--globe-hotspot is not defined` after the branch switch. Fixed by saving a trivial edit to `globals.css` (same as the E2.3 entry).
+- Next: Sprint 4 (mission, agents, approval); the Sprint 3 goal is met.
 - Blocked: branch protection on `master`, as above.

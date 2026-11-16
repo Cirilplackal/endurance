@@ -41,4 +41,10 @@ describe("GlobeView", () => {
 
     expect(screen.getByRole("region", { name: "Globe" })).toHaveTextContent("Simulated");
   });
+
+  it("shows the asset and hotspot count line on the globe", () => {
+    render(<GlobeView />);
+
+    expect(screen.getByRole("region", { name: "Globe" })).toHaveTextContent(/assets · .* hotspots/);
+  });
 });
