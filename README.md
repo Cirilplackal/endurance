@@ -20,7 +20,7 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 | 6 — Report, audit and demo | Mission report, audit trail and demo | Planned |
 
 ### What works today
-- **Local stack:** `docker compose up --build` starts PostgreSQL, the FastAPI backend and a placeholder MCP server, then migrates the database and seeds the fleet.
+- **Local stack:** `docker compose up --build` starts PostgreSQL, the FastAPI backend and the satellite-ops MCP server (five tools for the fleet, hotspots, passes and simulated observations, at `http://localhost:8100/mcp`), then migrates the database and seeds the fleet.
 - **Fleet simulation:** deterministic satellite positions, sensor footprint test, and battery and storage rules in `backend/app/simulation/`.
 - **API:** `GET /health`, `GET /fleet`, `GET /fleet/{id}` (with `?at=<sim minutes>` for replay) and `GET /sim/clock`, plus the internal `POST /internal/passes` that finds when each satellite will fly over hotspots in a region. Every response is labelled `"simulated": true`.
 - **Local LLM:** a provider over `ChatOllama` for `qwen3:4b`, with a structured-output test recorded in `docs/decisions/001-structured-output.md`.
@@ -32,7 +32,7 @@ Phase 1 is in progress: sprint 1 of 6 is complete. Scope and sprint goals are in
 - **Fleet panel:** beside the globe, a list of the four satellites with status, battery and storage, and an inspector for the selected one. The top bar shows "Link nominal" or "Link down". Data comes from `GET /fleet`, refreshed every 5 seconds, and is labelled Simulated.
 - **CI:** lint, type checks, tests and a production build on every push.
 
-Not built yet: wildfire data, MCP tools, agents, missions and captures.
+Not built yet: the hotspots API and globe markers, the backend MCP client, agents, missions and captures.
 
 ## Stack
 Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,
