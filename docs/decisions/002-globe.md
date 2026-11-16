@@ -36,12 +36,11 @@ Yes, within the 1.5 hour budget. The fallback (a hand-drawn orthographic globe w
 5. **Globe outline.** Ocean and background are both `canvas`, so the disc gets a
    `line-strong` hairline (`limb-outline.ts`): a sphere slightly larger than the Earth
    with only its inside faces drawn, resized each frame to stay about 1 px wide.
-6. **Colours come from CSS.** `globals.css` declares four `--globe-*` variables that
+6. **Colours come from CSS.** `globals.css` declares six `--globe-*` variables that
    point at design tokens; `lib/design-tokens.ts` reads them. No hex value is repeated
    in TypeScript.
-7. **Render on demand.** `requestRenderMode` is on, so the globe draws only when the
-   camera moves. E2.3 must call `scene.requestRender()` (or turn the mode off) when
-   satellites start to move.
+7. **Continuous rendering.** `requestRenderMode` was on for the spike. E2.3 turned it
+   off, because satellites move every frame.
 8. **Credits hidden.** Cesium's credit box is attached to a detached element. No ion
    service is used, and Natural Earth is public domain, so nothing has to be shown.
 

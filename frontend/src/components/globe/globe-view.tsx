@@ -4,6 +4,8 @@
 
 import dynamic from "next/dynamic";
 
+import { ProvenanceTag } from "@/components/ui/provenance-tag";
+
 const GlobeScene = dynamic(() => import("./globe-scene"), { ssr: false });
 
 /** The globe area on the `canvas` background. Fills its parent. */
@@ -11,6 +13,9 @@ export function GlobeView() {
   return (
     <div role="region" aria-label="Globe" className="relative h-full w-full overflow-hidden bg-canvas">
       <GlobeScene />
+      <div className="pointer-events-none absolute top-3 left-3">
+        <ProvenanceTag kind="simulated" />
+      </div>
     </div>
   );
 }

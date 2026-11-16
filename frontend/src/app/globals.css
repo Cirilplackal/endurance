@@ -42,6 +42,8 @@
   --globe-land: var(--color-raised);
   --globe-outline: var(--color-line-strong);
   --globe-graticule: var(--color-line-faint);
+  --globe-ink: var(--color-ink-1);
+  --globe-select: var(--color-signal-select);
 }
 
 body {

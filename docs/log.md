@@ -16,5 +16,6 @@ Three lines per working day: done, next, blocked.
 - Done: E2.1 globe spike (#14): CesiumJS with Resium renders a graphite globe on Overview from a local Natural Earth outline; no token, no requests off `localhost`, no console output in dev or production. Fallback not needed. See `docs/decisions/002-globe.md`.
 - Done: E2.2 TypeScript orbit formula with parity test (#15): `frontend/src/lib/orbit.ts` ports the engine; `data/fixtures/orbit_parity.json` (from `scripts.orbit_parity`) is checked by a backend unit test and a Vitest test, including the ±180° wrap.
 - Done: #16 fleet panel and link status (listed as E2.5; E2.3 depends on it): typed API client, Zustand fleet store with a 5 s refresh, `ui/` primitives (`Panel`, `KeyValue`, `Meter`, `StatusMark`, `ProvenanceTag`), fleet list, satellite inspector and top-bar link status.
-- Next: E2.3 satellites and orbit lines on the globe (#17).
+- Done: E2.3 satellites and orbit lines on the globe (#17): markers, callsign labels and orbit lines computed per frame with `lib/orbit.ts`, selection shared with the fleet panel, Simulated tag. Continuous rendering replaces render-on-demand.
+- Next: E2.4 sim clock controls (#18).
 - Blocked: branch protection on `master`, as above.

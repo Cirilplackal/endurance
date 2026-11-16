@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { orbitTrack, position, wrapLongitudeDeg } from "./orbit";
+import { orbitRing, orbitTrack, position, wrapLongitudeDeg } from "./orbit";
 import { EARTH_ROTATION_DEG_PER_MIN, SIM_EPOCH } from "./sim-constants";
 import type { OrbitElements } from "@/types/fleet";
 
@@ -77,5 +77,39 @@ describe("orbitTrack", () => {
 
   it("rejects a non-positive step count", () => {
     expect(() => orbitTrack(sat, 0, 0)).toThrow(RangeError);
+  });
+});
+
+describe("orbitRing", () => {
+  const sat = fixture.satellites[2];
+
+  it("returns steps + 1 points that start and end at the satellite position", () => {
+    const ring = orbitRing(sat, 40, 120);
+    const here = position(sat, 40);
+
+    expect(ring).toHaveLength(121);
+    expect(ring[0].latDeg).toBeCloseTo(here.latDeg, 9);
+    expect(ring[0].lonDeg).toBeCloseTo(here.lonDeg, 9);
+    expect(ring[120].latDeg).toBeCloseTo(here.latDeg, 6);
+    expect(Math.abs(ring[120].lonDeg - here.lonDeg) % 360).toBeCloseTo(0, 6);
+  });
+
+  it("peaks at the inclination in latitude", () => {
+    const maxLat = Math.max(...orbitRing(sat, 0, 360).map((p) => p.latDeg));
+
+    expect(maxLat).toBeCloseTo(sat.inclination_deg, 1);
+  });
+
+  it("keeps the same ring when the satellite moves along it", () => {
+    // Same sim time for the Earth, different phase along the orbit: same ring, different start.
+    const a = orbitRing({ ...sat, phase_rad: 0 }, 0, 120);
+    const b = orbitRing({ ...sat, phase_rad: (2 * Math.PI) / 120 }, 0, 120);
+
+    expect(b[0].latDeg).toBeCloseTo(a[1].latDeg, 9);
+    expect(b[0].lonDeg).toBeCloseTo(a[1].lonDeg, 9);
+  });
+
+  it("rejects a non-positive step count", () => {
+    expect(() => orbitRing(sat, 0, 0)).toThrow(RangeError);
   });
 });

@@ -6,7 +6,9 @@ export type GlobeColour =
   | "canvas" // `canvas`: background and ocean
   | "land" // `raised`: land fill
   | "outline" // `line-strong`: coastline and globe outline
-  | "graticule"; // `line-faint`: latitude and longitude grid
+  | "graticule" // `line-faint`: latitude and longitude grid
+  | "ink" // `ink-1`: satellites and orbit lines
+  | "select"; // `signal-select`: the selected satellite
 
 /** Returns a globe colour as a CSS colour string, such as `#0a0c0f`. Browser only. */
 export function readGlobeColour(colour: GlobeColour): string {
@@ -15,4 +17,10 @@ export function readGlobeColour(colour: GlobeColour): string {
     .trim();
   if (!value) throw new Error(`CSS variable --globe-${colour} is not defined in globals.css.`);
   return value;
+}
+
+/** Returns the mono font family list from `--font-mono`, for canvas and Cesium labels. Browser only. */
+export function readMonoFont(): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim();
+  return value || "monospace";
 }
