@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SimClockResponse } from "@/types/fleet";
 
-import { createSimClockStore } from "./sim-clock";
+import { createSimClockStore, readBackendClock } from "./sim-clock";
 
 /** Backend reading: sim minute 1000 at 1 simulated minute per real second. */
 function reading(simTimeMin = 1000, speed = 1): SimClockResponse {
@@ -244,5 +244,36 @@ describe("tick", () => {
     store.getState().tick();
 
     expect(store.getState().simTimeMin).toBe(1004);
+  });
+});
+
+describe("readBackendClock", () => {
+  it("uses /sim/clock when it answers", async () => {
+    const getFleet = vi.fn();
+
+    const result = await readBackendClock({ getSimClock: () => Promise.resolve(reading(500, 5)), getFleet });
+
+    expect(result.sim_time_min).toBe(500);
+    expect(result.speed).toBe(5);
+    expect(getFleet).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the sim time in /fleet when /sim/clock is missing", async () => {
+    const result = await readBackendClock({
+      getSimClock: () => Promise.reject(new Error("404")),
+      getFleet: () => Promise.resolve({ sim_time_min: 777 }),
+    });
+
+    expect(result.sim_time_min).toBe(777);
+    expect(result.speed).toBe(1);
+  });
+
+  it("fails when neither endpoint answers", async () => {
+    await expect(
+      readBackendClock({
+        getSimClock: () => Promise.reject(new Error("down")),
+        getFleet: () => Promise.reject(new Error("down")),
+      }),
+    ).rejects.toThrow("down");
   });
 });

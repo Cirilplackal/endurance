@@ -2,7 +2,8 @@
 // Live mode follows the backend clock from one /sim/clock reading, with no polling.
 import { create } from "zustand";
 
-import { getSimClock } from "@/lib/api";
+import { getFleet, getSimClock } from "@/lib/api";
+import { SIM_EPOCH } from "@/lib/sim-constants";
 import type { SimClockResponse } from "@/types/fleet";
 
 /** Speeds offered in the top bar, as multiples of real time (sim seconds per real second). */
@@ -161,9 +162,32 @@ export function createSimClockStore(deps: SimClockDeps) {
   }));
 }
 
+/** Backend speed assumed when only /fleet answers: the default SIM_SPEED, minutes per real second. */
+const FALLBACK_MIN_PER_S = 1;
+
+/** Reads /sim/clock; if that fails, takes the sim time from /fleet so older backends still work. */
+export async function readBackendClock(
+  api: { getSimClock: () => Promise<SimClockResponse>; getFleet: () => Promise<{ sim_time_min: number }> } = {
+    getSimClock: () => getSimClock(),
+    getFleet: () => getFleet(),
+  },
+): Promise<SimClockResponse> {
+  try {
+    return await api.getSimClock();
+  } catch {
+    const fleet = await api.getFleet();
+    return {
+      sim_time_min: fleet.sim_time_min,
+      speed: FALLBACK_MIN_PER_S,
+      epoch: SIM_EPOCH,
+      simulated: true,
+    };
+  }
+}
+
 /** The app-wide sim clock. */
 export const useSimClockStore = createSimClockStore({
   now: () => performance.now(),
-  fetchClock: () => getSimClock(),
+  fetchClock: () => readBackendClock(),
   prefersReducedMotion: () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
 });
