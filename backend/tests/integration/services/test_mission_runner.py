@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.errors import NotFoundError
 from app.models import Mission
 from app.orchestration.checkpointer import MissionCheckpointer
+from app.orchestration.errors import MissionFailedError
 from app.orchestration.graph import GraphNodes, Node
 from app.orchestration.state import MissionState
 from app.schemas.mission import MissionStatus
@@ -363,6 +364,20 @@ class TestFailure:
         mission = await load(session_factory, mission_id)
         assert mission.status is STATUS.FAILED
         assert mission.error == "ValueError: no capture"
+
+    async def test_a_planned_failure_is_recorded_as_its_message_without_a_type_name(
+        self, make_runner: MakeRunner, session_factory: SessionFactory
+    ) -> None:
+        nodes = recording_nodes(
+            [], planner_allocate=failing(MissionFailedError("No pass exists in this region."))
+        )
+        mission_id = await add_mission(session_factory)
+
+        await run_to_the_pause(make_runner(nodes), session_factory, mission_id)
+
+        mission = await load(session_factory, mission_id)
+        assert mission.status is STATUS.FAILED
+        assert mission.error == "No pass exists in this region."
 
     async def test_a_node_that_returns_an_error_fails_the_mission_and_stops_the_run(
         self, make_runner: MakeRunner, session_factory: SessionFactory

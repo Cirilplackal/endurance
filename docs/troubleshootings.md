@@ -113,6 +113,18 @@ is not tied to the current work (tooling, environment, a library limit), it live
 
 ## Local environment and tooling
 
+### The spike printed nothing for an hour and looked hung (E4.4, 2026-11-17)
+- **Symptom:** `uv run python -m scripts.planner_spike` showed no output and finished no experiment; Ollama showed the model idle.
+- **Cause:** it was not hung. Python buffers stdout when it is piped, so lines only appeared at exit, and a model-driven run really takes about 140 s because each tool result (hundreds of passes) is sent back into the model's 4096-token context.
+- **Fix:** run with `python -u` (or `PYTHONUNBUFFERED=1`) and print one line per scenario; a short traced script showed where the time went.
+- **Lesson:** for any long experiment, print progress per step and run unbuffered; keep tool results small when a small model reads them.
+
+### Sustained GPU load overheated the laptop (E4.4, 2026-11-17)
+- **Symptom:** the user reported the laptop overheating during the planner spike; the GPU read 79 C at 97 percent load.
+- **Cause:** the spike runs the model back to back for tens of minutes, thinking mode makes each reply longer.
+- **Fix:** stopped the run, unloaded the model (`ollama stop qwen3:4b`), added `--runs`, `--pause-s` and `--thinking-only` to the script, and moved the full run to E5.5 (#56).
+- **Lesson:** long model runs need cool-down pauses and a way to run a small sample first.
+
 ### psycopg refused the Windows event loop in async tests (E4.3, 2026-11-16)
 - **Symptom:** the LangGraph checkpointer waited 10 s and raised `PoolTimeout`; the log said `Psycopg cannot use the 'ProactorEventLoop' to run in async mode`.
 - **Cause:** the Postgres checkpointer uses `psycopg`, not `asyncpg`, and psycopg's async mode needs a selector event loop. Windows defaults to the proactor loop. Linux (CI, Docker) is not affected.

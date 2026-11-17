@@ -26,6 +26,8 @@ class MissionState(TypedDict, total=False):
     plan: dict[str, Any]
     safety: dict[str, Any]
     report: dict[str, Any]
+    # What the planner saw (fleet, hotspots, passes), kept so the safety step checks against it.
+    facts: dict[str, Any]
     decision: Decision
     # A node that returns this stops the mission as failed; a node that raises does the same.
     error: str

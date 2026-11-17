@@ -42,7 +42,7 @@ backend/app/
   orchestration/   LangGraph graph, state, checkpointer
   mcp/             MCP client used by the agents
 backend/migrations/   Alembic environment and versions/
-backend/scripts/   seed, llm_spike, orbit_parity, mcp_smoke
+backend/scripts/   seed, llm_spike, orbit_parity, mcp_smoke, planner_eval, planner_spike
 backend/tests/     unit/, integration/, e2e/, llm/
 mcp-servers/satellite-ops/   server.py, tools/, tests/
 frontend/scripts/  copy-static-assets (Cesium assets and map data into public/)
@@ -100,6 +100,8 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Regenerate the orbit parity fixture after changing the orbit formula or fleet | `cd backend` then `uv run python -m scripts.orbit_parity` |
 | Call all 5 MCP tools against the running stack and print pass or fail for each | `cd backend` then `uv run python -m scripts.mcp_smoke` |
 | Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |
+| Plan 10 objectives on synthetic data with the real model; prints the valid-plan rate, the LLM and fallback rates and the average latency (needs Ollama) | `cd backend` then `uv run python -m scripts.planner_eval` |
+| Planner spike: fixed tool order against model-driven calling, thinking on and off (needs Ollama and the stack) | `cd backend` then `uv run python -m scripts.planner_spike` |
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
 | Copy the globe's static files into `frontend/public/` (`dev` and `build` do it first) | `pnpm --dir frontend assets` |
 | Frontend checks | `cd frontend` then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |

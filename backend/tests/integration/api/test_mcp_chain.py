@@ -15,8 +15,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from app.agents.facts import gather_facts
+from app.agents.planner import plan_mission
 from app.mcp.client import McpClient, McpToolError, ToolResult
+from app.schemas.mission import MissionSpec, SensorType
 from scripts.mcp_smoke import run_smoke
+from tests.factories import FakeProvider
 
 # The server is its own project. Append, not insert, so the backend tests package wins.
 SERVER_DIR = Path(__file__).resolve().parents[4] / "mcp-servers" / "satellite-ops"
@@ -166,3 +170,25 @@ async def test_smoke_script_reports_a_failing_tool_without_raising(app: FastAPI)
     assert not by_tool["get_hotspots"].passed
     assert "backend exploded" in by_tool["get_hotspots"].detail
     assert by_tool["list_satellites"].passed
+
+
+async def test_the_planner_plans_from_facts_gathered_through_the_real_tools(app: FastAPI) -> None:
+    picks = (
+        '{"picks": [{"pass_number": 1, "reason": "The strongest fire first."}],'
+        ' "summary": "One look."}'
+    )
+    async with connected(app) as client:
+        facts = await gather_facts(await client.langchain_tools(), tuple(LAND))  # type: ignore[arg-type]
+
+    spec = MissionSpec(
+        objective="Check the fires.",
+        region_bbox=tuple(LAND),
+        required_capabilities=[SensorType.THERMAL, SensorType.OPTICAL, SensorType.RADAR],
+    )
+    outcome = await plan_mission(FakeProvider(picks), spec, facts)
+
+    assert [s.id for s in facts.satellites] == [1, 2, 3, 4]
+    assert facts.hotspots
+    assert facts.passes
+    assert outcome.plan.planner == "llm"
+    assert outcome.report.passed
