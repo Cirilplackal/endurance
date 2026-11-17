@@ -89,7 +89,7 @@ class FakeTools:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.source_calls = 0
         self._fail = fail or {}
-        self._data = {
+        self._data: dict[str, dict[str, Any]] = {
             "get_hotspots": {
                 "retrieved_at": None,
                 "hotspots": [h.model_dump(mode="json") for h in hotspots],

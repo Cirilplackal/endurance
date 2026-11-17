@@ -21,6 +21,7 @@ async def test_a_mission_left_in_planning_is_picked_up_when_the_app_starts(
     app = create_app(Settings(_env_file=None, database_url=database_url), GraphNodes())
 
     async with app.router.lifespan_context(app):
+        await app.state.recovery_task
         await app.state.mission_runner.wait()
 
     await session.refresh(mission)
