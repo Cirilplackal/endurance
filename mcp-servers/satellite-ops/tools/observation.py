@@ -15,8 +15,9 @@ def register(server: MCPServer, backend: BackendClient) -> None:
     @server.tool(
         description=(
             "Simulate one satellite capturing one hotspot at a sim minute inside a pass. "
-            "Returns a preview reading and stores nothing; it fails if the hotspot is out "
-            "of view or the satellite cannot capture."
+            "With the mission_id of an executing mission the capture is stored and the satellite "
+            "charged once, and repeating it returns the stored one; without it the result is a "
+            "preview. It fails if the hotspot is out of view or the satellite cannot capture."
         )
     )
     async def simulate_observation(
@@ -26,7 +27,8 @@ def register(server: MCPServer, backend: BackendClient) -> None:
             float, Field(allow_inf_nan=False, description="Sim minute, from find_passes.")
         ],
         mission_id: Annotated[
-            int | None, Field(ge=1, description="Optional mission ID; nothing is stored yet.")
+            int | None,
+            Field(ge=1, description="Mission ID of an executing mission; omit for a preview."),
         ] = None,
     ) -> Observation:
         body: dict[str, object] = {

@@ -48,8 +48,14 @@ def _text(content: str | list[str | dict[str, Any]]) -> str:
     return " ".join(parts).strip()
 
 
-async def call_mcp_tool(tool: BaseTool, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Call one MCP tool and return its result as a dict, or raise `MissionFailedError`."""
+async def attempt_mcp_tool(
+    tool: BaseTool, arguments: dict[str, Any]
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Call one MCP tool: `(result, None)` if it answered, `(None, message)` if it refused.
+
+    A tool error, such as a capture the backend refuses, comes back as plain text naming the
+    problem. A tool that cannot be reached at all raises `MissionFailedError`.
+    """
     call = {"type": "tool_call", "id": f"{tool.name}-1", "name": tool.name, "args": arguments}
     try:
         message = await tool.ainvoke(call)
@@ -58,15 +64,22 @@ async def call_mcp_tool(tool: BaseTool, arguments: dict[str, Any]) -> dict[str, 
     if isinstance(message, ToolMessage) and isinstance(message.artifact, dict):
         structured = message.artifact.get("structured_content")
         if isinstance(structured, dict):
-            return structured
+            return structured, None
     text = _text(message.content) if isinstance(message, ToolMessage) else str(message)
     try:
         result = json.loads(text)
     except ValueError:
-        # An MCP tool error comes back as plain text naming the problem.
-        raise MissionFailedError(f"The tool {tool.name} failed: {text[:ERROR_CHARS]}") from None
+        return None, text[:ERROR_CHARS]
     if not isinstance(result, dict):
-        raise MissionFailedError(f"The tool {tool.name} returned something unexpected.")
+        return None, f"The tool {tool.name} returned something unexpected."
+    return result, None
+
+
+async def call_mcp_tool(tool: BaseTool, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Call one MCP tool and return its result as a dict, or raise `MissionFailedError`."""
+    result, refusal = await attempt_mcp_tool(tool, arguments)
+    if result is None:
+        raise MissionFailedError(f"The tool {tool.name} failed: {refusal}")
     return result
 
 
@@ -81,7 +94,8 @@ def _snapshot(sat: dict[str, Any]) -> SatelliteSnapshot:
     )
 
 
-def _tool(tools: Sequence[BaseTool], name: str) -> BaseTool:
+def find_tool(tools: Sequence[BaseTool], name: str) -> BaseTool:
+    """Return the tool called `name`, or raise `MissionFailedError` if the server lacks it."""
     for tool in tools:
         if tool.name == name:
             return tool
@@ -91,10 +105,10 @@ def _tool(tools: Sequence[BaseTool], name: str) -> BaseTool:
 async def gather_facts(tools: Sequence[BaseTool], region_bbox: BboxTuple) -> Facts:
     """Call `get_hotspots`, `list_satellites` and `find_passes`, in that order, for a region."""
     region = list(region_bbox)
-    hotspots = await call_mcp_tool(_tool(tools, TOOL_ORDER[0]), {"region_bbox": region})
-    fleet = await call_mcp_tool(_tool(tools, TOOL_ORDER[1]), {})
+    hotspots = await call_mcp_tool(find_tool(tools, TOOL_ORDER[0]), {"region_bbox": region})
+    fleet = await call_mcp_tool(find_tool(tools, TOOL_ORDER[1]), {})
     found = await call_mcp_tool(
-        _tool(tools, TOOL_ORDER[2]), {"region_bbox": region, "window_min": PLAN_WINDOW_MIN}
+        find_tool(tools, TOOL_ORDER[2]), {"region_bbox": region, "window_min": PLAN_WINDOW_MIN}
     )
     return Facts(
         sim_time_min=float(found["sim_time_min"]),

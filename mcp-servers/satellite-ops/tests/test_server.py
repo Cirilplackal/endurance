@@ -126,7 +126,7 @@ async def test_find_passes_omits_the_window_when_not_given(backend: FakeBackend)
     assert b"window_min" not in backend.requests[-1].content
 
 
-async def test_simulate_observation_returns_a_preview_that_is_not_persisted(
+async def test_simulate_observation_with_a_mission_returns_a_stored_capture(
     backend: FakeBackend,
 ) -> None:
     result = await call_tool(
@@ -136,10 +136,24 @@ async def test_simulate_observation_returns_a_preview_that_is_not_persisted(
     )
 
     observation = Observation.model_validate(result.structured_content)
-    assert observation.persisted is False
+    assert observation.persisted is True
+    assert observation.observation_id == 21
     assert observation.simulated is True
     assert observation.mission_id == 4
     assert observation.reading == {"smoke_visible": True, "resolution_m": 14.5}
+
+
+async def test_simulate_observation_without_a_mission_is_a_preview(
+    backend: FakeBackend,
+) -> None:
+    result = await call_tool(
+        backend, "simulate_observation", {"satellite_id": 1, "hotspot_id": 7, "at_min": 510.0}
+    )
+
+    observation = Observation.model_validate(result.structured_content)
+    assert observation.persisted is False
+    assert observation.observation_id is None
+    assert observation.mission_id is None
 
 
 @pytest.mark.parametrize(

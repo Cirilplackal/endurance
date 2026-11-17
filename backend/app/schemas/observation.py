@@ -10,7 +10,7 @@ from app.schemas.mission import SensorType
 class ObservationRequest(BaseModel):
     """A capture to simulate: which satellite, which hotspot, and when."""
 
-    # Optional in Sprint 3: nothing is stored, so there is no mission to attach it to yet.
+    # With a mission the capture is stored and charged; without one it is only a preview.
     mission_id: int | None = Field(default=None, gt=0)
     satellite_id: int = Field(gt=0)
     hotspot_id: int = Field(gt=0)
@@ -18,10 +18,16 @@ class ObservationRequest(BaseModel):
     at_min: float = Field(allow_inf_nan=False)
 
 
-class ObservationPreview(BaseModel):
-    """The simulated result of a capture. Nothing is stored and no resources are used."""
+class ObservationResult(BaseModel):
+    """The simulated result of a capture.
+
+    With a `mission_id` the capture is stored and its resources are charged (`persisted` is true,
+    `observation_id` is the stored row). Without one it is a preview: nothing is stored.
+    """
 
     mission_id: int | None
+    # The stored row; null for a preview.
+    observation_id: int | None = None
     satellite_id: int
     sensor_type: SensorType
     hotspot_id: int
@@ -34,5 +40,4 @@ class ObservationPreview(BaseModel):
     confidence: float = Field(ge=0, le=1)
     data_size_mb: float
     simulated: Literal[True] = True
-    # False until the observations table arrives in Sprint 5.
-    persisted: Literal[False] = False
+    persisted: bool = False

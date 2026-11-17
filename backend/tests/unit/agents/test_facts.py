@@ -19,13 +19,13 @@ from tests.unit.agents.helpers import T0, hotspot, make_pass, sat
 BBOX = (-123.5, 38.5, -120.5, 41.5)
 
 
-def tools(**kwargs: dict[str, str]) -> FakeTools:
+def tools(fail: dict[str, str] | None = None) -> FakeTools:
     return FakeTools(
         satellites=[sat(1), sat(2, SensorType.OPTICAL, SatelliteStatus.TASKED, 42.5, 10.0)],
         passes=[make_pass(1, 1, T0 + 5)],
         hotspots=[hotspot(1, 380.0, 0.9)],
         sim_time_min=T0,
-        **kwargs,
+        fail=fail,
     )
 
 

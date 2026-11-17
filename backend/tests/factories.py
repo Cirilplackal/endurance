@@ -85,10 +85,15 @@ class FakeTools:
         hotspots: list[HotspotRead],
         sim_time_min: float = 0.0,
         fail: dict[str, str] | None = None,
+        refuse: dict[tuple[int, int], str] | None = None,
+        store: bool = True,
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.source_calls = 0
         self._fail = fail or {}
+        # Captures the backend would refuse, by (satellite ID, hotspot ID), with its message.
+        self._refuse = refuse or {}
+        self._store = store
         self._data: dict[str, dict[str, Any]] = {
             "get_hotspots": {
                 "retrieved_at": None,
@@ -120,6 +125,25 @@ class FakeTools:
         self.calls.append((name, arguments))
         return self._fail.get(name) or json.dumps(self._data[name])
 
+    def _capture(self, arguments: dict[str, Any]) -> str:
+        """The answer of `simulate_observation`: a stored capture, or the backend refusal text."""
+        self.calls.append(("simulate_observation", arguments))
+        refusal = self._refuse.get((arguments["satellite_id"], arguments["hotspot_id"]))
+        if refusal is not None:
+            return refusal
+        stored_ids = [c for c in self.calls if c[0] == "simulate_observation"]
+        return json.dumps(
+            {
+                "mission_id": arguments.get("mission_id"),
+                "observation_id": len(stored_ids) if self._store else None,
+                "satellite_id": arguments["satellite_id"],
+                "hotspot_id": arguments["hotspot_id"],
+                "captured_at_min": arguments["at_min"],
+                "simulated": True,
+                "persisted": self._store,
+            }
+        )
+
     @property
     def tools(self) -> list[BaseTool]:
         """The tools, as LangChain tools."""
@@ -138,9 +162,18 @@ class FakeTools:
                 "find_passes", {"region_bbox": region_bbox, "window_min": window_min}
             )
 
+        async def simulate_observation(
+            satellite_id: int, hotspot_id: int, at_min: float, mission_id: int | None = None
+        ) -> str:
+            """Simulate one capture."""
+            arguments = {"satellite_id": satellite_id, "hotspot_id": hotspot_id, "at_min": at_min}
+            if mission_id is not None:
+                arguments["mission_id"] = mission_id
+            return self._capture(arguments)
+
         return [
             StructuredTool.from_function(coroutine=fn, name=fn.__name__)
-            for fn in (get_hotspots, list_satellites, find_passes)
+            for fn in (get_hotspots, list_satellites, find_passes, simulate_observation)
         ]
 
     async def source(self) -> list[BaseTool]:

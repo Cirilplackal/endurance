@@ -121,6 +121,7 @@ class FakeBackend:
                 200,
                 json={
                     "mission_id": body.get("mission_id"),
+                    "observation_id": 21 if body.get("mission_id") else None,
                     "satellite_id": body["satellite_id"],
                     "sensor_type": "optical",
                     "hotspot_id": body["hotspot_id"],
@@ -131,7 +132,7 @@ class FakeBackend:
                     "confidence": 0.74,
                     "data_size_mb": 120.0,
                     "simulated": True,
-                    "persisted": False,
+                    "persisted": body.get("mission_id") is not None,
                 },
             )
         return _error(404, "not_found", "Not Found")
