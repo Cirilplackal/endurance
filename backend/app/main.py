@@ -17,10 +17,11 @@ from app.core.db import create_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.llm.factory import create_llm_provider
-from app.mcp.client import McpClient
+from app.mcp.client import CallRecord, McpClient, record_call
 from app.orchestration.checkpointer import MissionCheckpointer
 from app.orchestration.graph import GraphNodes
 from app.services.hotspots import HotspotService
+from app.services.mission_events import MissionEvents
 from app.services.mission_runner import MissionRunner
 from app.simulation.clock import SimClock
 
@@ -55,7 +56,15 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
         app.state.session_factory = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.http_client = httpx.AsyncClient()
         app.state.sim_clock = SimClock(settings.sim_speed)
-        app.state.mcp_client = McpClient(settings.mcp_satellite_ops_url)
+        events = MissionEvents()
+        app.state.mission_events = events
+
+        def record_and_publish(record: CallRecord) -> None:
+            """Log an MCP call as before, and tell the mission that made it."""
+            record_call(record)
+            events.record_tool_call(record)
+
+        app.state.mcp_client = McpClient(settings.mcp_satellite_ops_url, record=record_and_publish)
         app.state.hotspot_service = HotspotService(
             app.state.http_client, settings.firms_map_key, settings.data_dir
         )
@@ -64,7 +73,10 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
             create_llm_provider(settings), app.state.mcp_client.langchain_tools
         )
         app.state.mission_runner = MissionRunner(
-            app.state.session_factory, MissionCheckpointer(settings.database_url), graph_nodes
+            app.state.session_factory,
+            MissionCheckpointer(settings.database_url),
+            graph_nodes,
+            events,
         )
         await _seed_hotspots(app)
         # In the background: with Postgres down this waits for its timeout, and startup must not.

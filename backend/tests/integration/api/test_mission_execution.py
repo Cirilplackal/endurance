@@ -22,9 +22,11 @@ from app.orchestration.checkpointer import MissionCheckpointer
 from app.orchestration.state import MissionState
 from app.schemas.mission import MissionPlan, MissionStatus
 from app.schemas.satellite import SatelliteStatus
+from app.services.mission_events import follow
 from app.services.mission_runner import MissionRunner
 from tests.factories import FakeProvider
 from tests.integration.api.test_mcp_chain import connected
+from tests.integration.services.test_mission_events import rest, take
 
 WORLD_LAND = [-180.0, -60.0, 180.0, 75.0]
 ALL_SENSORS = '{"required_capabilities": ["thermal", "optical", "radar", "weather"]}'
@@ -74,7 +76,9 @@ async def open_chain(app: FastAPI, database_url: str) -> AsyncIterator[Chain]:
 
         # Patched before the runner compiles its graph, which is when it takes the nodes.
         object.__setattr__(nodes, "execute", watching_execute)
-        runner = MissionRunner(sessions, MissionCheckpointer(database_url), nodes)
+        runner = MissionRunner(
+            sessions, MissionCheckpointer(database_url), nodes, app.state.mission_events
+        )
         watched.runner = runner
         await runner.prepare()
         app.dependency_overrides[get_mission_runner] = lambda: runner
@@ -319,3 +323,93 @@ async def test_the_plan_the_run_executed_is_the_plan_that_was_approved(
             (o.satellite_id, o.hotspot_id, o.captured_at_min) for o in stored
         }
         assert row.status is MissionStatus.COMPLETED
+
+
+async def test_each_capture_produces_one_capture_event_carrying_the_observation(
+    client: httpx.AsyncClient, app: FastAPI, database_url: str
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        stream = follow(mission["id"], app.state.mission_events, chain.sessions)
+        await take(stream, 3)
+
+        await client.post(f"/missions/{mission['id']}/decision", json={"decision": "approve"})
+        later = await rest(stream)
+        await chain.runner.wait()
+
+        stored = await observations(chain, mission["id"])
+        captured = [e.data["observation"] for e in later if e and e.type == "capture"]
+        assert len(stored) == 3
+        assert [c["id"] for c in captured] == [row.id for row in stored]
+        assert all(c["simulated"] is True and c["mission_id"] == mission["id"] for c in captured)
+        # The stream ends with the report and the terminal status, after every capture.
+        kinds = [e.type for e in later if e]
+        assert kinds[-2:] == ["report_ready", "status_changed"]
+        assert kinds.index("report_ready") > max(
+            i for i, kind in enumerate(kinds) if kind == "capture"
+        )
+
+
+async def test_two_clients_both_receive_every_capture(
+    client: httpx.AsyncClient, app: FastAPI, database_url: str
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        events = app.state.mission_events
+        first = follow(mission["id"], events, chain.sessions)
+        second = follow(mission["id"], events, chain.sessions)
+        await take(first, 3)
+        await take(second, 3)
+
+        await client.post(f"/missions/{mission['id']}/decision", json={"decision": "approve"})
+        seen = [await rest(first), await rest(second)]
+
+        ids = [
+            [e.data["observation"]["id"] for e in got if e and e.type == "capture"] for got in seen
+        ]
+        assert len(ids[0]) == 3
+        assert ids[0] == ids[1]
+
+
+async def test_the_observations_route_lists_what_was_stored_with_callsigns_and_positions(
+    client: httpx.AsyncClient, app: FastAPI, database_url: str
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        assert (await client.get(f"/missions/{mission['id']}/observations")).json() == {
+            "observations": []
+        }
+
+        await approve(client, chain, mission["id"])
+        listed = (await client.get(f"/missions/{mission['id']}/observations")).json()[
+            "observations"
+        ]
+
+        stored = await observations(chain, mission["id"])
+        assert [o["id"] for o in listed] == [row.id for row in stored]
+        times = [o["captured_at_min"] for o in listed]
+        assert times == sorted(times)
+        callsigns = {1: "ORN-01", 2: "TRS-02", 3: "PGS-03", 4: "OBL-04"}
+        for item in listed:
+            assert item["callsign"] == callsigns[item["satellite_id"]]
+            assert -90 <= item["hotspot_lat"] <= 90 and -180 <= item["hotspot_lon"] <= 180
+            assert set(item["reading"]) == READING_KEYS[item["sensor_type"]]
+            assert item["simulated"] is True
+
+
+async def test_a_capture_event_matches_the_row_the_observations_route_returns(
+    client: httpx.AsyncClient, app: FastAPI, database_url: str
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        stream = follow(mission["id"], app.state.mission_events, chain.sessions)
+        await take(stream, 3)
+        await client.post(f"/missions/{mission['id']}/decision", json={"decision": "approve"})
+        later = await rest(stream)
+
+        listed = (await client.get(f"/missions/{mission['id']}/observations")).json()[
+            "observations"
+        ]
+
+        captured = [e.data["observation"] for e in later if e and e.type == "capture"]
+        assert captured == listed

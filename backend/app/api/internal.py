@@ -7,12 +7,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.hotspots import get_hotspot_service
+from app.core.missions import get_mission_events
 from app.core.sim_clock import get_sim_clock
 from app.schemas.observation import ObservationRequest, ObservationResult
 from app.schemas.passes import PassesResponse, PassRequest
 from app.services import observations as observations_service
 from app.services import passes as passes_service
 from app.services.hotspots import HotspotService
+from app.services.mission_events import MissionEvents
 from app.simulation.clock import SimClock
 
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -33,7 +35,9 @@ async def read_passes(
 
 @router.post("/observations")
 async def create_observation(
-    request: ObservationRequest, session: Annotated[AsyncSession, Depends(get_session)]
+    request: ObservationRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    events: Annotated[MissionEvents, Depends(get_mission_events)],
 ) -> ObservationResult:
     """Simulate one capture: stored and charged with a `mission_id`, a preview without one.
 
@@ -43,4 +47,4 @@ async def create_observation(
     """
     if request.mission_id is None:
         return await observations_service.preview_observation(session, request)
-    return await observations_service.record_observation(session, request)
+    return await observations_service.record_observation(session, request, events)

@@ -1,5 +1,9 @@
-"""Schemas for POST /internal/observations. See docs/contracts.md, sections 4, 6 and 7."""
+"""Observation schemas: the internal capture route and a mission's stored captures.
 
+See docs/contracts.md, sections 4, 6 and 7.
+"""
+
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -41,3 +45,34 @@ class ObservationResult(BaseModel):
     data_size_mb: float
     simulated: Literal[True] = True
     persisted: bool = False
+
+
+class ObservationRead(BaseModel):
+    """A stored capture with the satellite callsign and the hotspot position joined in."""
+
+    id: int
+    mission_id: int
+    satellite_id: int
+    callsign: str
+    sensor_type: SensorType
+    hotspot_id: int
+    # Hotspot position, in degrees.
+    hotspot_lat: float
+    hotspot_lon: float
+    # Sim minutes since the sim epoch.
+    captured_at_min: float
+    # Ground position of the satellite at capture time, in degrees.
+    footprint_lat: float
+    footprint_lon: float
+    reading: dict[str, float | bool]
+    confidence: float = Field(ge=0, le=1)
+    data_size_mb: float
+    simulated: Literal[True] = True
+    # UTC time the row was stored.
+    created_at: datetime
+
+
+class ObservationList(BaseModel):
+    """Response of GET /missions/{id}/observations: captures in time order."""
+
+    observations: list[ObservationRead]

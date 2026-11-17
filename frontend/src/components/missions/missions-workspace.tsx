@@ -6,6 +6,7 @@ import { useCallback, useEffect } from "react";
 import { GlobeView } from "@/components/globe/globe-view";
 import { formatLatLon } from "@/lib/globe-entities";
 import { canApprove } from "@/lib/missions";
+import { useMissionEvents } from "@/hooks/use-mission-events";
 import { useMissionPolling } from "@/hooks/use-mission-polling";
 import { useFleetStore } from "@/stores/fleet";
 import { useHotspotStore } from "@/stores/hotspots";
@@ -19,6 +20,7 @@ import { MissionList } from "./mission-list";
 /** The Missions module: create a mission, follow it, read its plan and approve or reject it. */
 export function MissionsWorkspace() {
   useMissionPolling();
+  useMissionEvents();
 
   const missions = useMissionStore((state) => state.missions);
   const openId = useMissionStore((state) => state.openId);
