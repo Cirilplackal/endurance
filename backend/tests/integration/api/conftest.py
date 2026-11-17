@@ -5,16 +5,23 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.agents.nodes import build_nodes
 from app.core.config import Settings
 from app.core.db import get_session
 from app.core.hotspots import get_hotspot_service
+from app.core.missions import get_mission_runner
 from app.core.sim_clock import get_sim_clock
 from app.main import create_app
+from app.orchestration.checkpointer import MissionCheckpointer
+from app.orchestration.graph import GraphNodes
+from app.schemas.mission import SensorType
 from app.services.hotspots import HotspotService
+from app.services.mission_runner import MissionRunner
 from scripts.seed import load_profiles, seed_satellites
-from tests.factories import stepping_sim_clock
+from tests.factories import FakeProvider, FakeTools, stepping_sim_clock
+from tests.unit.agents.helpers import T0, hotspot, make_pass, sat
 
 # Real seconds the fake clock advances between two reads; 1 second is 1 sim minute.
 CLOCK_STEP_S = 3.0
@@ -36,12 +43,55 @@ def firms_transport() -> httpx.MockTransport:
     return httpx.MockTransport(_refuse)
 
 
+CAPABILITIES = '{"required_capabilities": ["thermal", "optical"]}'
+PICKS = (
+    '{"picks": [{"pass_number": 1, "reason": "Thermal first."},'
+    ' {"pass_number": 2, "reason": "Then optical."}], "summary": "Two looks."}'
+)
+
+
+@pytest.fixture
+def mission_tools() -> FakeTools:
+    """The MCP tools the agents use: a thermal and an optical satellite over one fire."""
+    return FakeTools(
+        satellites=[sat(1, SensorType.THERMAL), sat(2, SensorType.OPTICAL)],
+        passes=[make_pass(1, 1, T0 + 10, "thermal"), make_pass(2, 1, T0 + 30, "optical")],
+        hotspots=[hotspot(1, 390.0)],
+        sim_time_min=T0,
+    )
+
+
+@pytest.fixture
+def graph_nodes(mission_tools: FakeTools) -> GraphNodes:
+    """The mission graph's nodes: the real agents with a fake model and the fake tools."""
+    return build_nodes(FakeProvider(CAPABILITIES, PICKS), mission_tools.source)
+
+
+@pytest.fixture
+async def mission_runner(
+    database_url: str, graph_nodes: GraphNodes
+) -> AsyncIterator[MissionRunner]:
+    """A runner on the test database; closed at the end so no run outlives its test."""
+    engine = create_async_engine(database_url)
+    runner = MissionRunner(
+        async_sessionmaker(engine, expire_on_commit=False),
+        MissionCheckpointer(database_url),
+        graph_nodes,
+    )
+    # Before any test session opens a transaction: see `MissionRunner.prepare`.
+    await runner.prepare()
+    yield runner
+    await runner.close()
+    await engine.dispose()
+
+
 @pytest.fixture
 async def app(
     database_url: str,
     session: AsyncSession,
     firms_key: str,
     firms_transport: httpx.MockTransport,
+    mission_runner: MissionRunner,
 ) -> FastAPI:
     """The app on the test database: seeded satellites and synthetic hotspots, a stepping clock."""
     settings = Settings(_env_file=None, database_url=database_url)
@@ -54,6 +104,7 @@ async def app(
 
     app.dependency_overrides[get_session] = _session
     app.dependency_overrides[get_sim_clock] = lambda: clock
+    app.dependency_overrides[get_mission_runner] = lambda: mission_runner
     # By default no FIRMS key and a transport that refuses every request: synthetic only.
     hotspots = HotspotService(
         httpx.AsyncClient(transport=firms_transport), firms_key, settings.data_dir

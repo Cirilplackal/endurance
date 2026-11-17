@@ -158,6 +158,10 @@ class MissionCreate(BaseModel):          # body of POST /missions
     region_bbox: tuple[float, float, float, float]
     priority: Literal["low", "normal", "high"] = "normal"
 
+class MissionDecision(BaseModel):        # body of POST /missions/{id}/decision
+    decision: Literal["approve", "reject"]
+    note: str | None = None              # at most 2000 characters, trimmed, blank means None
+
 class MissionRead(BaseModel):            # what the API returns
     id: int
     objective: str
@@ -238,7 +242,8 @@ plain one). It connects on first use, so the app still starts without Postgres.
 |---|---|
 | `start(mission_id)` | `draft -> planning` (under a row lock), then runs the graph in the background up to the pause |
 | `resume(mission_id, "approve" \| "reject", note)` | `awaiting_approval -> executing` or `rejected` and stores `decision_note` first, so a second decision is refused with `invalid_transition` (409); then continues the run in the background |
-| `recover()` | at startup, continues every mission in `planning` or `executing` from its checkpoint (or starts it again if no checkpoint exists) |
+| `prepare()` | at startup, in the background: connects the checkpointer and creates its tables |
+| `recover()` | right after `prepare()`, continues every mission in `planning` or `executing` from its checkpoint (or starts it again if no checkpoint exists) |
 
 Each node's `spec`, `plan`, `safety` or `report` is written to the row as soon as the node
 finishes; the row becomes `awaiting_approval` when the graph pauses and `completed` when
@@ -296,12 +301,25 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /fleet/{id}` | One satellite; 404 if unknown |
 | `GET /sim/clock` | `{ sim_time_min, speed, epoch, simulated }`: the backend sim clock |
 | `GET /hotspots?bbox=w,s,e,n` | Refreshes a region and returns its hotspots, each with `source`, `retrieved_at` and `simulated`; without `bbox`, the stored hotspots |
-| `POST /missions` | Body `{ objective, region_bbox, priority? }` (`priority` is `low`, `normal` by default, or `high`); starts planning; returns the mission |
-| `GET /missions/{id}` | Mission with spec, plan, safety, status, report |
-| `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }` |
+| `POST /missions` | Body `{ objective, region_bbox, priority? }` (`priority` is `low`, `normal` by default, or `high`); stores the mission, starts planning in the background and returns **202** with the mission, already in `planning` |
+| `GET /missions?limit=` | `{ "missions": [...] }`, newest first; `limit` 1 to 200, default 50 |
+| `GET /missions/{id}` | Mission with spec, plan, safety, status, report and `error` |
+| `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }`; returns the mission, `executing` after an approval and `rejected` after a rejection |
 | `GET /missions/{id}/observations` | Captures for the mission |
 | `GET /missions/{id}/events` | Server-sent events stream of mission events |
 | `GET /missions/{id}/audit` | Audit trail |
+
+Mission routes. Every mission is a `MissionRead` (section 5), with `simulated: true`. Planning does
+not hold up the answer to `POST /missions`: the client follows the status with
+`GET /missions/{id}`, which moves from `planning` to `awaiting_approval` (or `failed`, with `error`).
+`note` is trimmed, at most 2000 characters, and a blank note is stored as no note. Errors, all in
+the common shape:
+
+| Status | Code | When |
+|---|---|---|
+| 404 | `not_found` | the mission does not exist |
+| 409 | `invalid_transition` | a decision on a mission that is not `awaiting_approval`, including a second decision |
+| 422 | `validation_error` | an invalid body, `limit` or ID (blank objective, `region_bbox` out of range, unknown `decision`) |
 
 `GET /health` checks the database with a query, Ollama through its model list, and the MCP
 server through its `/health` route (on the host and port of `MCP_SATELLITE_OPS_URL`), each

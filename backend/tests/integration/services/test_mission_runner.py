@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.errors import NotFoundError
@@ -116,6 +116,28 @@ def failing(error: Exception) -> Node:
         raise error
 
     return node
+
+
+class TestPrepare:
+    async def test_it_creates_the_checkpoint_tables_before_any_mission_exists(
+        self, make_runner: MakeRunner, session_factory: SessionFactory
+    ) -> None:
+        await make_runner().prepare()
+
+        async with session_factory() as session:
+            result = await session.execute(text("SELECT to_regclass('public.checkpoints')"))
+        assert result.scalar_one() == "checkpoints"
+
+    async def test_it_waits_for_an_open_transaction_not_the_mission(
+        self, make_runner: MakeRunner, session_factory: SessionFactory
+    ) -> None:
+        # The tables are made with CREATE INDEX CONCURRENTLY, which waits for open transactions.
+        async with session_factory() as other:
+            await other.execute(text("SELECT 1"))
+            preparing = asyncio.create_task(make_runner().prepare())
+            await asyncio.sleep(0.5)
+            assert not preparing.done()
+        await asyncio.wait_for(preparing, timeout=10)
 
 
 class TestStart:

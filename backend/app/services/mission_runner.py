@@ -84,6 +84,14 @@ class MissionRunner:
         command: Command[Decision] = Command(resume=Decision(approved=approved, note=note))
         self._spawn(mission_id, self._run(mission_id, command))
 
+    async def prepare(self) -> None:
+        """Connect the checkpointer and create its tables now, so no mission waits for them.
+
+        LangGraph creates its tables with `CREATE INDEX CONCURRENTLY`, which waits for every open
+        transaction in the database. Doing it at startup keeps that wait off a mission's path.
+        """
+        await self._get_graph()
+
     async def recover(self) -> list[int]:
         """Continue every mission a crash left mid-run; return their IDs."""
         async with self._sessions() as session:

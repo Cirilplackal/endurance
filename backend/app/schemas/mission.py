@@ -97,6 +97,19 @@ class MissionCreate(BaseModel):
         return trimmed
 
 
+class MissionDecision(BaseModel):
+    """The operator's answer at the approval pause: body of POST /missions/{id}/decision."""
+
+    decision: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def _blank_note_is_none(cls, note: str | None) -> str | None:
+        """Trim the note; a note of only whitespace means no note."""
+        return (note.strip() or None) if note is not None else None
+
+
 class MissionRead(BaseModel):
     """A stored mission as returned by the API."""
 
@@ -118,3 +131,9 @@ class MissionRead(BaseModel):
     updated_at: datetime
     # The whole fleet and every plan are simulated; the label is part of every response.
     simulated: Literal[True] = True
+
+
+class MissionList(BaseModel):
+    """Response of GET /missions: missions, newest first."""
+
+    missions: list[MissionRead]

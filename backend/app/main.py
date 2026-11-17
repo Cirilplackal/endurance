@@ -1,5 +1,6 @@
 """App factory: settings, logging, error handlers, shared clients and routers."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.agents.nodes import build_nodes
-from app.api import fleet, health, hotspots, internal, sim
+from app.api import fleet, health, hotspots, internal, missions, sim
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine
 from app.core.errors import register_error_handlers
@@ -34,8 +35,9 @@ async def _seed_hotspots(app: FastAPI) -> None:
 
 
 async def _recover_missions(app: FastAPI) -> None:
-    """Continue the missions a crash left mid-run. The app starts without Postgres too."""
+    """Prepare the checkpointer, then continue missions a crash left. Works without Postgres."""
     try:
+        await app.state.mission_runner.prepare()
         await app.state.mission_runner.recover()
     except Exception:  # noqa: BLE001 - any failure here must not stop the app from starting
         logging.getLogger(__name__).warning("could not recover missions", exc_info=True)
@@ -65,8 +67,11 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
             app.state.session_factory, MissionCheckpointer(settings.database_url), graph_nodes
         )
         await _seed_hotspots(app)
-        await _recover_missions(app)
+        # In the background: with Postgres down this waits for its timeout, and startup must not.
+        app.state.recovery_task = asyncio.create_task(_recover_missions(app))
         yield
+        app.state.recovery_task.cancel()
+        await asyncio.gather(app.state.recovery_task, return_exceptions=True)
         await app.state.mission_runner.close()
         await app.state.http_client.aclose()
         await app.state.engine.dispose()
@@ -84,6 +89,7 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
     app.include_router(fleet.router)
     app.include_router(sim.router)
     app.include_router(hotspots.router)
+    app.include_router(missions.router)
     app.include_router(internal.router)
     return app
 

@@ -113,6 +113,12 @@ is not tied to the current work (tooling, environment, a library limit), it live
 
 ## Local environment and tooling
 
+### A test hung on the first mission because of an open transaction (E4.5, 2026-11-17)
+- **Symptom:** the first mission API test never finished; the background task stayed in the checkpointer's first call until the timeout.
+- **Cause:** LangGraph creates its tables with `CREATE INDEX CONCURRENTLY`, and PostgreSQL makes that statement wait for every transaction in the database that started before it. The test's shared session had a transaction open, so the statement waited for the test, and the test waited for the mission.
+- **Fix:** `MissionRunner.prepare()` creates the tables once, at app startup (and in the test fixture, before any session opens a transaction). A runner test checks that it waits for an open transaction and then finishes.
+- **Lesson:** a step that waits on other transactions must run when none are open, not on the first request; keep sessions in tests short.
+
 ### The spike printed nothing for an hour and looked hung (E4.4, 2026-11-17)
 - **Symptom:** `uv run python -m scripts.planner_spike` showed no output and finished no experiment; Ollama showed the model idle.
 - **Cause:** it was not hung. Python buffers stdout when it is piped, so lines only appeared at exit, and a model-driven run really takes about 140 s because each tool result (hundreds of passes) is sent back into the model's 4096-token context.
