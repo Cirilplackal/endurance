@@ -9,13 +9,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.agents.nodes import build_nodes
 from app.api import fleet, health, hotspots, internal, sim
 from app.core.config import Settings, get_settings
 from app.core.db import create_engine
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.llm.factory import create_llm_provider
 from app.mcp.client import McpClient
 from app.orchestration.checkpointer import MissionCheckpointer
+from app.orchestration.graph import GraphNodes
 from app.services.hotspots import HotspotService
 from app.services.mission_runner import MissionRunner
 from app.simulation.clock import SimClock
@@ -38,8 +41,8 @@ async def _recover_missions(app: FastAPI) -> None:
         logging.getLogger(__name__).warning("could not recover missions", exc_info=True)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build the FastAPI application."""
+def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None) -> FastAPI:
+    """Build the FastAPI application; `nodes` replaces the mission graph's nodes (for tests)."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
@@ -54,8 +57,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.hotspot_service = HotspotService(
             app.state.http_client, settings.firms_map_key, settings.data_dir
         )
+        # Neither the model nor the MCP server is contacted until a mission needs them.
+        graph_nodes = nodes or build_nodes(
+            create_llm_provider(settings), app.state.mcp_client.langchain_tools
+        )
         app.state.mission_runner = MissionRunner(
-            app.state.session_factory, MissionCheckpointer(settings.database_url)
+            app.state.session_factory, MissionCheckpointer(settings.database_url), graph_nodes
         )
         await _seed_hotspots(app)
         await _recover_missions(app)

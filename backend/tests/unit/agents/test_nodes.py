@@ -1,0 +1,229 @@
+"""Tests for the real graph nodes on an in-memory checkpointer, with a fake model and fake tools."""
+
+import ast
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import InMemorySaver
+
+import app.agents
+from app.agents.nodes import build_nodes
+from app.orchestration.errors import MissionFailedError
+from app.orchestration.graph import GraphNodes, build_graph
+from app.orchestration.state import MissionState
+from app.schemas.mission import MissionPlan, MissionSpec, SafetyReport, SensorType
+from tests.factories import FakeProvider, FakeTools
+from tests.unit.agents.helpers import T0, hotspot, make_pass, sat
+
+CONFIG: RunnableConfig = {"configurable": {"thread_id": "1"}}
+START = MissionState(
+    mission_id=1,
+    objective="Watch the fire near Redding.",
+    region_bbox=[-123.5, 38.5, -120.5, 41.5],
+    priority="high",
+)
+CAPABILITIES = '{"required_capabilities": ["thermal", "optical"]}'
+PICKS = (
+    '{"picks": [{"pass_number": 1, "reason": "Thermal first."},'
+    ' {"pass_number": 2, "reason": "Then optical."}], "summary": "Two looks."}'
+)
+
+
+def tools() -> FakeTools:
+    return FakeTools(
+        satellites=[sat(1, SensorType.THERMAL), sat(2, SensorType.OPTICAL)],
+        passes=[make_pass(1, 1, T0 + 10, "thermal"), make_pass(2, 1, T0 + 30, "optical")],
+        hotspots=[hotspot(1, 390.0)],
+        sim_time_min=T0,
+    )
+
+
+async def run(provider: FakeProvider, fake: FakeTools) -> dict[str, Any]:
+    graph = build_graph(InMemorySaver(), build_nodes(provider, fake.source))
+    return await graph.ainvoke(START, CONFIG)
+
+
+class TestFromObjectiveToPlan:
+    async def test_a_mission_reaches_the_approval_pause_with_a_safe_plan(self) -> None:
+        provider = FakeProvider(CAPABILITIES, PICKS)
+
+        result = await run(provider, tools())
+
+        assert "__interrupt__" in result
+        spec = MissionSpec.model_validate(result["spec"])
+        plan = MissionPlan.model_validate(result["plan"])
+        safety = SafetyReport.model_validate(result["safety"])
+        assert spec.required_capabilities == [SensorType.THERMAL, SensorType.OPTICAL]
+        assert spec.region_bbox == (-123.5, 38.5, -120.5, 41.5)
+        assert plan.planner == "llm"
+        assert [a.satellite_id for a in plan.assignments] == [1, 2]
+        assert safety == SafetyReport(passed=True, issues=[])
+
+    async def test_a_bad_planner_reply_still_gives_a_safe_greedy_plan_labelled_as_such(
+        self,
+    ) -> None:
+        provider = FakeProvider(CAPABILITIES, "not json", "still not json")
+
+        result = await run(provider, tools())
+
+        plan = MissionPlan.model_validate(result["plan"])
+        assert plan.planner == "greedy_fallback"
+        assert plan.assignments
+        assert SafetyReport.model_validate(result["safety"]).passed
+
+    async def test_the_pause_hands_the_operator_the_plan_and_the_safety_report(self) -> None:
+        result = await run(FakeProvider(CAPABILITIES, PICKS), tools())
+
+        (interrupt,) = result["__interrupt__"]
+        assert interrupt.value["plan"]["planner"] == "llm"
+        assert interrupt.value["safety"]["passed"] is True
+
+    async def test_the_model_is_asked_twice_in_all_once_to_parse_and_once_to_plan(self) -> None:
+        provider = FakeProvider(CAPABILITIES, PICKS)
+
+        await run(provider, tools())
+
+        assert len(provider.calls) == 2
+        assert "Objective: Watch the fire near Redding." in provider.calls[0][1]
+        assert "Candidate passes:" in provider.calls[1][1]
+
+
+class TestFactsComeFromTools:
+    async def test_every_fact_the_planner_used_came_through_a_tool_call(self) -> None:
+        fake = tools()
+
+        result = await run(FakeProvider(CAPABILITIES, PICKS), fake)
+
+        assert fake.called == ["get_hotspots", "list_satellites", "find_passes"]
+        # The facts kept for the safety step are exactly what those calls returned.
+        facts = result["facts"]
+        assert [s["id"] for s in facts["satellites"]] == [1, 2]
+        assert [p["hotspot_id"] for p in facts["passes"]] == [1, 1]
+        assert [h["id"] for h in facts["hotspots"]] == [1]
+
+    async def test_the_tools_are_loaded_when_a_plan_needs_them_and_then_kept(self) -> None:
+        fake = tools()
+        assert fake.source_calls == 0
+
+        state = MissionState(
+            **START,
+            spec=MissionSpec(
+                objective="x",
+                region_bbox=(-123.5, 38.5, -120.5, 41.5),
+                required_capabilities=[SensorType.THERMAL],
+            ).model_dump(mode="json"),
+        )
+        provider = FakeProvider(PICKS)
+        nodes = build_nodes(provider, fake.source)
+        await nodes.planner_allocate(state)
+        await nodes.planner_allocate(state)
+
+        assert fake.source_calls == 1
+
+    async def test_a_tool_source_that_fails_ends_the_mission_with_a_reason(self) -> None:
+        async def broken() -> list[object]:
+            raise ConnectionError("no server")
+
+        nodes = build_nodes(FakeProvider(CAPABILITIES), broken)  # type: ignore[arg-type]
+        graph = build_graph(InMemorySaver(), nodes)
+
+        with pytest.raises(MissionFailedError, match="MCP server could not be reached"):
+            await graph.ainvoke(START, CONFIG)
+
+    async def test_with_no_pass_in_the_region_the_mission_fails_saying_so(self) -> None:
+        fake = FakeTools([sat(1)], [], [hotspot()], sim_time_min=T0)
+
+        with pytest.raises(MissionFailedError, match="nothing to plan"):
+            await run(FakeProvider('{"required_capabilities": ["thermal"]}'), fake)
+
+
+class TestSafetyNode:
+    async def test_a_plan_that_fails_the_check_is_refused(self) -> None:
+        fake = tools()
+        nodes = build_nodes(FakeProvider(), fake.source)
+        plan = {
+            "assignments": [
+                {"satellite_id": 1, "hotspot_id": 1, "start_min": T0 + 999, "reason": "x."}
+            ],
+            "summary": "A plan nobody can fly.",
+            "planner": "llm",
+        }
+        state = MissionState(
+            **START,
+            spec={
+                "objective": "x",
+                "region_bbox": [-123.5, 38.5, -120.5, 41.5],
+                "required_capabilities": ["thermal"],
+                "priority": "normal",
+            },
+            plan=plan,
+            facts={
+                "sim_time_min": T0,
+                "satellites": [
+                    {
+                        "id": 1,
+                        "sensor_type": "thermal",
+                        "status": "available",
+                        "battery_pct": 100.0,
+                        "storage_pct": 0.0,
+                    }
+                ],
+                "passes": [],
+                "hotspots": [],
+            },
+        )
+
+        with pytest.raises(MissionFailedError, match="failed the safety check"):
+            await nodes.safety_validate(state)
+
+
+class TestStubsRemain:
+    def test_execute_and_report_are_still_the_stubs(self) -> None:
+        nodes = build_nodes(FakeProvider(), tools().source)
+        stubs = GraphNodes()
+
+        assert nodes.execute is stubs.execute
+        assert nodes.commander_report is stubs.commander_report
+
+
+class TestAgentsReachTheWorldOnlyThroughMcp:
+    """The agents may not import the database, the services, the HTTP client or the backend API."""
+
+    FORBIDDEN = ("sqlalchemy", "httpx", "app.services", "app.models", "app.api", "app.core.db")
+
+    def test_no_agent_module_imports_a_way_around_the_tools(self) -> None:
+        folder = Path(app.agents.__file__).parent
+        offenders: list[str] = []
+        for source in sorted(folder.glob("*.py")):
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                names: list[str] = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                offenders += [
+                    f"{source.name}: {name}" for name in names if name.startswith(self.FORBIDDEN)
+                ]
+
+        assert offenders == []
+
+    async def test_the_plan_is_built_with_no_data_but_the_tools_gave(self) -> None:
+        # Facts that exist nowhere else: if the planner reached for anything but the tools it
+        # could not know satellite 77 or hotspot 4242.
+        fake = FakeTools(
+            satellites=[sat(77, SensorType.THERMAL)],
+            passes=[make_pass(77, 4242, T0 + 3, "thermal")],
+            hotspots=[hotspot(4242, 380.0)],
+            sim_time_min=T0,
+        )
+        picks = json.dumps(
+            {"picks": [{"pass_number": 1, "reason": "Only one."}], "summary": "One."}
+        )
+
+        result = await run(FakeProvider('{"required_capabilities": ["thermal"]}', picks), fake)
+
+        plan = MissionPlan.model_validate(result["plan"])
+        assert [(a.satellite_id, a.hotspot_id) for a in plan.assignments] == [(77, 4242)]

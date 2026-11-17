@@ -38,3 +38,11 @@ Three lines per working day: done, next, blocked.
 - Issue: the issue recovers only missions left in `planning`, but a crash after approval leaves a mission in `executing` with the same problem. Fixed by continuing both, and re-sending the saved decision if the graph never received it.
 - Next: E4.4 Commander and Planner agents with MCP tools (#41).
 - Blocked: branch protection on `master`, as above.
+
+## 2026-11-17
+- Done: E4.4 Commander and Planner agents (#41): `agents/commander.py` (one call for the sensors, region and priority copied from the operator), `agents/facts.py` (facts through `get_hotspots`, `list_satellites`, `find_passes` only), `agents/planner.py` (at most 30 numbered candidate passes, the model picks numbers, `validate_plan` gates, one retry, then the greedy plan), `agents/nodes.py` (real parse, plan and safety nodes in the graph). `planner_eval`: 10 of 10 objectives planned by the LLM, average 5.8 s. See `docs/decisions/004-planner.md`.
+- Issue: the safety step must check the plan against the passes the planner saw. Fetching them again would drift, because a pass already under way starts at the search window's start, so a later search reports a different start time. Fixed by keeping the facts in the graph state (`facts`).
+- Issue: a failed mission needs a message an operator can read, not `Type: message`. Fixed with `MissionFailedError` for planned failures ("no pass in this region", "no safe plan"); other exceptions keep their type name.
+- Issue: the planner spike (tool calling, thinking mode) was only partly run because the laptop overheated, and the ticket's note asks for 10 runs each. Moved the rest to E5.5 (#56); the note states the partial numbers and says so. See `docs/troubleshootings.md`.
+- Next: E4.5 Mission API (#42).
+- Blocked: branch protection on `master`, as above.

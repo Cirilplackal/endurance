@@ -20,6 +20,8 @@ as 0–100, timestamps in UTC (ISO 8601). Every simulated record carries `simula
 | `MAX_PLAN_ASSIGNMENTS` | 12 | Most assignments in one mission plan |
 | `PASS_SEARCH_STEP_MIN` | 0.5 | Pass finder time step |
 | `PASS_SEARCH_WINDOW_MIN` | 1440 | Pass finder window (24 simulated hours) |
+| `MAX_CANDIDATE_PASSES` | 30 | Candidate passes shown to the planner model (`agents/planner.py`) |
+| `PLAN_WINDOW_MIN` | 1440 | Minutes the planner asks `find_passes` to look ahead (`agents/facts.py`) |
 
 | `SIM_EPOCH` | 2026-01-01T00:00:00Z | Sim time 0 |
 
@@ -220,8 +222,10 @@ commander_parse -> planner_allocate -> safety_validate -> await_approval -> exec
 `MissionState` (`orchestration/state.py`) is plain JSON: `mission_id`, `objective`, `region_bbox`,
 `priority` (the operator's input), `spec`, `plan`, `safety`, `report` (each filled by its node),
 `decision` (`{approved, note}`) and `error`. The five nodes other than `await_approval` come from
-`GraphNodes`, whose defaults are stubs with fixed output (an empty greedy plan, a passing safety
-report); #41, Sprint 5 and Sprint 6 replace them. `await_approval` calls LangGraph's `interrupt`
+`GraphNodes`, whose defaults are stubs with fixed output. The app builds the real parse, plan and
+safety nodes with `agents/nodes.py` (see "Agents" below); `execute` and `commander_report` stay
+stubs until Sprint 5 and Sprint 6. `MissionState` also holds `facts`, the fleet, hotspots and passes
+the planner used, which the safety step checks against. `await_approval` calls LangGraph's `interrupt`
 with `{mission_id, plan, safety}` and resumes with the operator's `Decision`.
 
 `orchestration/checkpointer.py` (`MissionCheckpointer`) saves the state after every step with the
@@ -242,6 +246,37 @@ finishes; the row becomes `awaiting_approval` when the graph pauses and `complet
 with `error` set. Stopping the app cancels the runs in flight and changes no status, so
 `recover()` continues them on the next start. Running a node twice after a crash is possible, so
 the real nodes must be safe to repeat.
+
+### Agents (Commander parse, Planner, safety step)
+
+Everything an agent knows about the world comes from MCP tools; the agent modules import no
+database, service, HTTP client or backend API (a test checks the imports).
+
+- **`commander_parse`** (`agents/commander.py`): one structured call returns `required_capabilities`
+  (`CapabilityChoice`). `objective`, `region_bbox` and `priority` are copied from the operator's
+  request. A bad reply gets one retry with the problem stated; a second bad reply, or an
+  unreachable model, fails the mission with a message.
+- **`planner_allocate`** (`agents/facts.py`, `agents/planner.py`):
+  1. `gather_facts` calls `get_hotspots`, `list_satellites` and `find_passes` (`window_min` =
+     `PLAN_WINDOW_MIN`), in that order, from `McpClient.langchain_tools()`.
+  2. `candidate_passes` keeps passes of available satellites with a required sensor, the earliest
+     pass per satellite and hotspot, strongest fires first, at most `MAX_CANDIDATE_PASSES`, and
+     the prompt numbers them from 1.
+  3. One structured call returns `PlannerReply`: `picks` (`pass_number`, `reason`) and `summary`.
+     Code turns each number into an `Assignment`, so the model never writes an ID or a time.
+  4. The plan goes through `validate_plan`. A reply that is not valid JSON for the schema, names
+     an unknown or repeated pass number, picks more than `MAX_PLAN_ASSIGNMENTS`, or fails the
+     safety check is sent back once with the problem stated. After the second bad reply (or at
+     once if the model cannot be reached) `plan_greedy` makes the plan. `MissionPlan.planner` is
+     `llm` or `greedy_fallback` accordingly. A plan that fails `validate_plan` is never returned.
+  5. If no candidate pass exists, or no safe plan exists at all, the mission becomes `failed`
+     and `missions.error` says so (a `MissionFailedError`, shown as written; any other exception
+     is recorded as `Type: message`).
+- **`safety_validate`**: runs `validate_plan` again on the saved plan and facts; a failure ends the
+  mission as `failed`.
+
+Prompts are in `backend/app/llm/prompts/` (`commander_parse.py`, `planner_choose.py`). The model
+runs with thinking off (decision 004). Evaluate with `uv run python -m scripts.planner_eval`.
 
 `MissionSpec` validation: `objective` is not empty; `region_bbox` longitudes are within
 ±180 and latitudes within ±90 with south < north (west may exceed east across the

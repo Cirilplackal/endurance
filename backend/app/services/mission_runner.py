@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.errors import NotFoundError
 from app.models import Mission
 from app.orchestration.checkpointer import MissionCheckpointer, thread_config
+from app.orchestration.errors import MissionFailedError
 from app.orchestration.graph import (
     AWAIT_APPROVAL,
     COMMANDER_REPORT,
@@ -231,7 +232,10 @@ class MissionRunner:
 
     async def _fail(self, mission_id: int, exc: Exception) -> None:
         """Mark the mission failed and record why; a mission that already ended is left as is."""
-        message = f"{type(exc).__name__}: {exc}"
+        # A planned failure carries a message for the operator; anything else shows its type.
+        message = (
+            str(exc) if isinstance(exc, MissionFailedError) else f"{type(exc).__name__}: {exc}"
+        )
         try:
             async with self._sessions() as session:
                 mission = await self._lock(session, mission_id)

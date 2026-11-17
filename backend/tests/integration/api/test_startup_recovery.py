@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.main import create_app
 from app.models import Mission
+from app.orchestration.graph import GraphNodes
 from app.schemas.mission import MissionStatus
 
 BBOX = [-123.5, 38.5, -120.5, 41.5]
@@ -17,7 +18,7 @@ async def test_a_mission_left_in_planning_is_picked_up_when_the_app_starts(
     mission = Mission(objective="Watch the fire.", region_bbox=BBOX, status=MissionStatus.PLANNING)
     session.add(mission)
     await session.commit()
-    app = create_app(Settings(_env_file=None, database_url=database_url))
+    app = create_app(Settings(_env_file=None, database_url=database_url), GraphNodes())
 
     async with app.router.lifespan_context(app):
         await app.state.mission_runner.wait()
@@ -33,7 +34,7 @@ async def test_the_app_stops_cleanly_with_a_mission_still_running(
     mission = Mission(objective="Watch the fire.", region_bbox=BBOX, status=MissionStatus.PLANNING)
     session.add(mission)
     await session.commit()
-    app = create_app(Settings(_env_file=None, database_url=database_url))
+    app = create_app(Settings(_env_file=None, database_url=database_url), GraphNodes())
 
     async with app.router.lifespan_context(app):
         pass
