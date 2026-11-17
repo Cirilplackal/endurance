@@ -330,8 +330,8 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `GET /missions?limit=` | `{ "missions": [...] }`, newest first; `limit` 1 to 200, default 50 |
 | `GET /missions/{id}` | Mission with spec, plan, safety, status, report and `error` |
 | `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }`; returns the mission, `executing` after an approval and `rejected` after a rejection |
-| `GET /missions/{id}/observations` | Captures for the mission |
-| `GET /missions/{id}/events` | Server-sent events stream of mission events |
+| `GET /missions/{id}/observations` | `{ "observations": [...] }`: the mission captures in time order (`captured_at_min`, then ID), each with `id`, `mission_id`, `satellite_id`, `callsign`, `sensor_type`, `hotspot_id`, `hotspot_lat`, `hotspot_lon`, `captured_at_min`, `footprint_lat`, `footprint_lon`, `reading`, `confidence`, `data_size_mb`, `simulated: true`, `created_at`. An empty list before the mission executes; 404 for an unknown mission |
+| `GET /missions/{id}/events` | Server-sent events stream of the mission events (section 8); 404 for an unknown mission |
 | `GET /missions/{id}/audit` | Audit trail |
 
 Mission routes. Every mission is a `MissionRead` (section 5), with `simulated: true`. Planning does
@@ -448,6 +448,36 @@ and opens no database connection.
 
 ## 8. Mission events (SSE)
 
-`{ "type": str, "at": iso8601, "data": object }` where `type` is one of
-`status_changed`, `agent_step`, `tool_call`, `plan_ready`, `awaiting_approval`,
-`capture`, `report_ready`, `error`.
+`GET /missions/{id}/events` is a server-sent event stream (`text/event-stream`). Each message is
+`data: {"type": str, "at": iso8601, "data": object}`, where `type` is one of the eight below and
+`at` is UTC. The stream starts with `retry: 1000` (the browser reconnects after a second).
+
+| `type` | `data` | When |
+|---|---|---|
+| `status_changed` | `{ status, previous? }` | the mission changes status |
+| `agent_step` | `{ agent, step, summary, duration_ms }` | a graph node finishes; `agent` is `commander`, `planner`, `safety` or `executor`, `step` the node name, `duration_ms` the time since the previous step of the run |
+| `tool_call` | `{ tool, arguments, duration_ms, outcome }` | an MCP call made while the mission runs (`outcome` as in the call record) |
+| `plan_ready` | `{ plan, safety }` | the plan has its safety report |
+| `awaiting_approval` | `{ assignments }` | the run pauses for the operator |
+| `capture` | `{ observation }` | one capture is stored; `observation` is the item shape of `GET /missions/{id}/observations`. Exactly one per stored capture; a repeat of a stored capture sends none |
+| `report_ready` | `{ report }` | the report is stored, before the terminal status |
+| `error` | `{ message }` | the mission failed, before the terminal status |
+
+**On connect** the stream sends a snapshot of what the database holds, then live events:
+`plan_ready` (if there is a plan), `awaiting_approval` (if the mission is waiting), one `capture`
+per stored capture in time order, `report_ready`, `error` (if it failed), and `status_changed`
+with the current status last. Agent steps and tool calls are not stored (the audit trail arrives
+in Sprint 6), so they are only ever live. The channel subscribes before it reads the database, and a
+live event the snapshot already held (same status, same capture ID, same plan) is dropped, so a
+client that connects mid-mission gets the earlier events first, then the new ones, in order and
+without repeats. Every client of a mission receives every event.
+
+**Heartbeat and end.** An idle stream sends the comment `: heartbeat` every 15 seconds. The stream
+ends after the `status_changed` event of a terminal status (`completed`, `rejected`, `failed`), or
+right after the snapshot if the mission has already ended; a client must close its `EventSource`
+then, or the browser reconnects. A dropped connection reconnects and gets a new snapshot, so the
+page shows no gap; a client applies events idempotently.
+
+The channel is in the backend process (`services/mission_events.py`): the runner publishes status
+changes, agent steps, the plan and the report, a stored capture publishes itself after it commits,
+and the MCP client reports each call (tied to the mission whose run is current).

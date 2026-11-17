@@ -5,13 +5,15 @@ recharging since its previous capture); without one it is only a preview. Storin
 the same mission, satellite, hotspot and time give one row and one charge, however often it runs.
 """
 
+from typing import TYPE_CHECKING
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, NotFoundError
 from app.models import Hotspot, Mission, Observation, Satellite
 from app.schemas.mission import MissionStatus
-from app.schemas.observation import ObservationRequest, ObservationResult
+from app.schemas.observation import ObservationRead, ObservationRequest, ObservationResult
 from app.schemas.satellite import SatelliteStatus
 from app.services.fleet import to_state
 from app.simulation.constants import CAPTURE_COOLDOWN_MIN, MIN_BATTERY_PCT
@@ -25,6 +27,10 @@ from app.simulation.engine import (
     recharge,
 )
 from app.simulation.observation import simulate_reading
+
+if TYPE_CHECKING:
+    # Imported for type checking only: mission_events reads captures from this module.
+    from app.services.mission_events import MissionEvents
 
 CONFLICT = 409
 
@@ -190,7 +196,7 @@ async def _check_cooldown(
 
 
 async def record_observation(
-    session: AsyncSession, request: ObservationRequest
+    session: AsyncSession, request: ObservationRequest, events: MissionEvents | None = None
 ) -> ObservationResult:
     """Store the capture and charge the satellite, once; the same capture again returns the row.
 
@@ -200,14 +206,16 @@ async def record_observation(
     """
     assert request.mission_id is not None
     try:
-        return await _record(session, request)
+        return await _record(session, request, events)
     except AppError:
         # A refused capture must not leave the satellite row locked by an open transaction.
         await session.rollback()
         raise
 
 
-async def _record(session: AsyncSession, request: ObservationRequest) -> ObservationResult:
+async def _record(
+    session: AsyncSession, request: ObservationRequest, events: MissionEvents | None
+) -> ObservationResult:
     """The body of `record_observation`; the caller rolls back if this raises."""
     # 1. The mission must exist.
     mission = await session.get(Mission, request.mission_id)
@@ -264,4 +272,49 @@ async def _record(session: AsyncSession, request: ObservationRequest) -> Observa
     satellite.storage_pct = charged.storage_pct
     # The satellite lock is held until here, so no other request can store this capture first.
     await session.commit()
+    if events is not None:
+        # After the commit, so a client that reads the database on connect already sees it.
+        read = _read_model(observation, satellite, hotspot)
+        events.publish(mission.id, "capture", {"observation": read.model_dump(mode="json")})
     return result.model_copy(update={"observation_id": observation.id, "persisted": True})
+
+
+def _read_model(
+    observation: Observation, satellite: Satellite, hotspot: Hotspot
+) -> ObservationRead:
+    """A stored capture with its satellite callsign and hotspot position."""
+    return ObservationRead(
+        id=observation.id,
+        mission_id=observation.mission_id,
+        satellite_id=observation.satellite_id,
+        callsign=satellite.callsign,
+        sensor_type=observation.sensor_type,
+        hotspot_id=observation.hotspot_id,
+        hotspot_lat=hotspot.lat,
+        hotspot_lon=hotspot.lon,
+        captured_at_min=observation.captured_at_min,
+        footprint_lat=observation.footprint_lat,
+        footprint_lon=observation.footprint_lon,
+        reading=observation.reading,
+        confidence=observation.confidence,
+        data_size_mb=observation.data_size_mb,
+        created_at=observation.created_at,
+    )
+
+
+async def list_mission_observations(
+    session: AsyncSession, mission_id: int
+) -> list[ObservationRead]:
+    """The mission's stored captures in time order, with callsigns and hotspot positions.
+
+    Does not check that the mission exists; an unknown mission simply has none.
+    """
+    rows = await session.execute(
+        select(Observation, Satellite, Hotspot)
+        .join(Satellite, Satellite.id == Observation.satellite_id)
+        .join(Hotspot, Hotspot.id == Observation.hotspot_id)
+        .where(Observation.mission_id == mission_id)
+        .order_by(Observation.captured_at_min, Observation.id)
+        .execution_options(populate_existing=True)
+    )
+    return [_read_model(obs, sat, spot) for obs, sat, spot in rows.all()]

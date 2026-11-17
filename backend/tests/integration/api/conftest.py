@@ -11,13 +11,14 @@ from app.agents.nodes import build_nodes
 from app.core.config import Settings
 from app.core.db import get_session
 from app.core.hotspots import get_hotspot_service
-from app.core.missions import get_mission_runner
+from app.core.missions import get_mission_runner, get_session_factory
 from app.core.sim_clock import get_sim_clock
 from app.main import create_app
 from app.orchestration.checkpointer import MissionCheckpointer
 from app.orchestration.graph import GraphNodes
 from app.schemas.mission import SensorType
 from app.services.hotspots import HotspotService
+from app.services.mission_events import MissionEvents
 from app.services.mission_runner import MissionRunner
 from scripts.seed import load_profiles, seed_satellites
 from tests.factories import FakeProvider, FakeTools, stepping_sim_clock
@@ -68,21 +69,34 @@ def graph_nodes(mission_tools: FakeTools) -> GraphNodes:
 
 
 @pytest.fixture
+def mission_events() -> MissionEvents:
+    """The event channel the runner and the routes share, as the app builds it."""
+    return MissionEvents()
+
+
+@pytest.fixture
+async def session_factory(database_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Sessions on the test database, for the runner and for streams, as the app has them."""
+    engine = create_async_engine(database_url)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+@pytest.fixture
 async def mission_runner(
-    database_url: str, graph_nodes: GraphNodes
+    database_url: str,
+    graph_nodes: GraphNodes,
+    mission_events: MissionEvents,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[MissionRunner]:
     """A runner on the test database; closed at the end so no run outlives its test."""
-    engine = create_async_engine(database_url)
     runner = MissionRunner(
-        async_sessionmaker(engine, expire_on_commit=False),
-        MissionCheckpointer(database_url),
-        graph_nodes,
+        session_factory, MissionCheckpointer(database_url), graph_nodes, mission_events
     )
     # Before any test session opens a transaction: see `MissionRunner.prepare`.
     await runner.prepare()
     yield runner
     await runner.close()
-    await engine.dispose()
 
 
 @pytest.fixture
@@ -92,11 +106,14 @@ async def app(
     firms_key: str,
     firms_transport: httpx.MockTransport,
     mission_runner: MissionRunner,
+    mission_events: MissionEvents,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> FastAPI:
     """The app on the test database: seeded satellites and synthetic hotspots, a stepping clock."""
     settings = Settings(_env_file=None, database_url=database_url)
     await seed_satellites(session, load_profiles(settings.data_dir))
     app = create_app(settings)
+    app.state.mission_events = mission_events
     clock = stepping_sim_clock(CLOCK_STEP_S)
 
     async def _session() -> AsyncIterator[AsyncSession]:
@@ -105,6 +122,7 @@ async def app(
     app.dependency_overrides[get_session] = _session
     app.dependency_overrides[get_sim_clock] = lambda: clock
     app.dependency_overrides[get_mission_runner] = lambda: mission_runner
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     # By default no FIRMS key and a transport that refuses every request: synthetic only.
     hotspots = HotspotService(
         httpx.AsyncClient(transport=firms_transport), firms_key, settings.data_dir

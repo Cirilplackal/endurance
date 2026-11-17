@@ -2,15 +2,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { makeMission } from "@/lib/mission-factory";
+import { makeMission, makeObservation } from "@/lib/mission-factory";
 
-import { selectOpenMission, upsertMission, useMissionStore } from "./missions";
+import {
+  selectOpenMission,
+  upsertMission,
+  upsertObservation,
+  useMissionStore,
+} from "./missions";
 
 const api = vi.hoisted(() => ({
   getMissions: vi.fn(),
   getMission: vi.fn(),
   createMission: vi.fn(),
   decideMission: vi.fn(),
+  getObservations: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -22,7 +28,16 @@ const BODY = { objective: "Watch.", region_bbox: [0, 0, 1, 1] as [number, number
 
 beforeEach(() => {
   Object.values(api).forEach((mock) => mock.mockReset());
-  useMissionStore.setState({ missions: null, openId: null, busy: false, error: null, actionError: null });
+  api.getObservations.mockResolvedValue({ observations: [] });
+  useMissionStore.setState({
+    missions: null,
+    openId: null,
+    observations: {},
+    streaming: false,
+    busy: false,
+    error: null,
+    actionError: null,
+  });
 });
 
 describe("upsertMission", () => {
@@ -148,5 +163,127 @@ describe("open", () => {
 
     expect(useMissionStore.getState().openId).toBe(5);
     expect(useMissionStore.getState().actionError).toBeNull();
+  });
+});
+
+describe("upsertObservation", () => {
+  it("keeps the captures in time order and replaces one that has the same ID", () => {
+    const a = makeObservation({ id: 1, captured_at_min: 20 });
+    const b = makeObservation({ id: 2, captured_at_min: 10 });
+
+    expect(upsertObservation([a], b).map((c) => c.id)).toEqual([2, 1]);
+    expect(upsertObservation([a, b], { ...a, confidence: 0.9 }).map((c) => c.confidence)).toEqual([
+      0.6, 0.9,
+    ]);
+  });
+
+  it("orders captures at the same time by ID", () => {
+    const first = makeObservation({ id: 1, captured_at_min: 10 });
+    const second = makeObservation({ id: 2, captured_at_min: 10 });
+
+    expect(upsertObservation([second], first).map((c) => c.id)).toEqual([1, 2]);
+  });
+});
+
+describe("refreshOpen and the captures", () => {
+  it("reads the mission and its captures together", async () => {
+    useMissionStore.setState({ missions: [makeMission({ id: 8 })], openId: 8 });
+    api.getMission.mockResolvedValue(makeMission({ id: 8, status: "completed" }));
+    api.getObservations.mockResolvedValue({ observations: [makeObservation({ id: 5 })] });
+
+    await useMissionStore.getState().refreshOpen();
+
+    expect(useMissionStore.getState().observations[8].map((c) => c.id)).toEqual([5]);
+    expect(selectOpenMission(useMissionStore.getState())?.status).toBe("completed");
+  });
+
+  it("runs one refresh at a time and one more if asked meanwhile", async () => {
+    useMissionStore.setState({ missions: [makeMission({ id: 8 })], openId: 8 });
+    let release: () => void = () => {};
+    api.getMission.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(makeMission({ id: 8 })))),
+    );
+    api.getMission.mockResolvedValue(makeMission({ id: 8 }));
+
+    const first = useMissionStore.getState().refreshOpen();
+    void useMissionStore.getState().refreshOpen();
+    void useMissionStore.getState().refreshOpen();
+    release();
+    await first;
+    await vi.waitFor(() => expect(api.getMission).toHaveBeenCalledTimes(2));
+
+    // Three calls became two reads: the one that was running, and one for everything asked after.
+    expect(api.getMission).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("applyEvent", () => {
+  beforeEach(() => {
+    useMissionStore.setState({ missions: [makeMission({ id: 8 })], openId: 8 });
+    api.getMission.mockResolvedValue(makeMission({ id: 8 }));
+  });
+
+  it("adds a capture to its mission, once, however often it arrives", () => {
+    const observation = makeObservation({ id: 5, mission_id: 8 });
+    const event = { type: "capture", at: "2026-11-17T12:00:00Z", data: { observation } } as const;
+
+    useMissionStore.getState().applyEvent(8, event);
+    useMissionStore.getState().applyEvent(8, event);
+
+    expect(useMissionStore.getState().observations[8]).toEqual([observation]);
+    expect(api.getMission).not.toHaveBeenCalled();
+  });
+
+  it("keeps the captures of a mission that is not open", () => {
+    const observation = makeObservation({ id: 5, mission_id: 9 });
+
+    useMissionStore.getState().applyEvent(9, {
+      type: "capture",
+      at: "2026-11-17T12:00:00Z",
+      data: { observation },
+    });
+
+    expect(useMissionStore.getState().observations[9]).toEqual([observation]);
+  });
+
+  it.each([
+    { type: "status_changed", data: { status: "executing" } },
+    { type: "plan_ready", data: { plan: { assignments: [], summary: "", planner: "llm" }, safety: { passed: true, issues: [] } } },
+    { type: "awaiting_approval", data: { assignments: 2 } },
+    { type: "report_ready", data: { report: {} } },
+    { type: "error", data: { message: "x" } },
+  ] as const)("reads the mission again on $type", async (partial) => {
+    useMissionStore.getState().applyEvent(8, { ...partial, at: "2026-11-17T12:00:00Z" } as never);
+
+    await vi.waitFor(() => expect(api.getMission).toHaveBeenCalledWith(8));
+  });
+
+  it.each([
+    { type: "agent_step", data: { agent: "planner", step: "planner_allocate", summary: "x", duration_ms: 1 } },
+    { type: "tool_call", data: { tool: "find_passes", arguments: "{}", duration_ms: 1, outcome: "ok" } },
+  ] as const)("does not read the mission again on $type", (partial) => {
+    useMissionStore.getState().applyEvent(8, { ...partial, at: "2026-11-17T12:00:00Z" } as never);
+
+    expect(api.getMission).not.toHaveBeenCalled();
+  });
+
+  it("does not read a mission that is not open", () => {
+    useMissionStore.getState().applyEvent(9, {
+      type: "status_changed",
+      at: "2026-11-17T12:00:00Z",
+      data: { status: "completed" },
+    });
+
+    expect(api.getMission).not.toHaveBeenCalled();
+  });
+});
+
+describe("streaming", () => {
+  it("is off until a stream connects", () => {
+    expect(useMissionStore.getState().streaming).toBe(false);
+
+    useMissionStore.getState().setStreaming(true);
+
+    expect(useMissionStore.getState().streaming).toBe(true);
   });
 });

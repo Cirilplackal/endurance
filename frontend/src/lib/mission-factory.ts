@@ -1,5 +1,5 @@
 // Test factory for missions: a mission waiting for approval by default, with any field overridable.
-import type { Assignment, Mission, MissionPlan, SafetyReport } from "@/types/mission";
+import type { Assignment, Mission, MissionPlan, Observation, SafetyReport } from "@/types/mission";
 
 /** Builds one assignment; `overrides` replace any field. */
 export function makeAssignment(overrides: Partial<Assignment> = {}): Assignment {
@@ -59,6 +59,29 @@ export function makeMission(overrides: Partial<Mission> = {}): Mission {
     created_at: "2026-11-17T15:37:05.438343Z",
     updated_at: "2026-11-17T15:37:23.000000Z",
     simulated: true,
+    ...overrides,
+  };
+}
+
+/** Builds one stored capture; `overrides` replace any field. */
+export function makeObservation(overrides: Partial<Observation> = {}): Observation {
+  return {
+    id: 1,
+    mission_id: 8,
+    satellite_id: 3,
+    callsign: "PGS-03",
+    sensor_type: "thermal",
+    hotspot_id: 130102,
+    hotspot_lat: 42.4,
+    hotspot_lon: -121.75,
+    captured_at_min: 27705121.1,
+    footprint_lat: 42.1,
+    footprint_lon: -121.9,
+    reading: { brightness_k: 351.2 },
+    confidence: 0.6,
+    data_size_mb: 40,
+    simulated: true,
+    created_at: "2026-11-17T16:12:00Z",
     ...overrides,
   };
 }

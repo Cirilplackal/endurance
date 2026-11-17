@@ -85,6 +85,47 @@ export interface MissionListResponse {
   missions: Mission[];
 }
 
+/** A stored capture with the satellite callsign and the hotspot position joined in. */
+export interface Observation {
+  id: number;
+  mission_id: number;
+  satellite_id: number;
+  callsign: string;
+  sensor_type: SensorType;
+  hotspot_id: number;
+  // Degrees.
+  hotspot_lat: number;
+  hotspot_lon: number;
+  // Sim minutes since the sim epoch.
+  captured_at_min: number;
+  // Ground position of the satellite at capture time, degrees.
+  footprint_lat: number;
+  footprint_lon: number;
+  // Values depend on the sensor, for example { brightness_k } for thermal.
+  reading: Record<string, number | boolean>;
+  // 0 to 1.
+  confidence: number;
+  data_size_mb: number;
+  simulated: true;
+  created_at: string;
+}
+
+/** Response of GET /missions/{id}/observations: captures in time order. */
+export interface ObservationListResponse {
+  observations: Observation[];
+}
+
+/** One event of a mission, as sent on GET /missions/{id}/events. See docs/contracts.md, section 8. */
+export type MissionEvent =
+  | { type: "status_changed"; at: string; data: { status: MissionStatus; previous?: MissionStatus } }
+  | { type: "agent_step"; at: string; data: { agent: string; step: string; summary: string; duration_ms: number } }
+  | { type: "tool_call"; at: string; data: { tool: string; arguments: string; duration_ms: number; outcome: string } }
+  | { type: "plan_ready"; at: string; data: { plan: MissionPlan; safety: SafetyReport } }
+  | { type: "awaiting_approval"; at: string; data: { assignments: number } }
+  | { type: "capture"; at: string; data: { observation: Observation } }
+  | { type: "report_ready"; at: string; data: { report: Record<string, unknown> } }
+  | { type: "error"; at: string; data: { message: string } };
+
 /** Body of POST /missions. */
 export interface CreateMissionBody {
   objective: string;

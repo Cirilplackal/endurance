@@ -1,20 +1,30 @@
-"""Router for /missions: create a mission, follow it and record the operator's decision."""
+"""Router for /missions: create a mission, follow it and record the operator decision."""
 
+import json
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import get_session
-from app.core.missions import get_mission_runner
+from app.core.missions import get_mission_events, get_mission_runner, get_session_factory
 from app.schemas.mission import MissionCreate, MissionDecision, MissionList, MissionRead
+from app.schemas.observation import ObservationList
+from app.services import mission_events as events_service
 from app.services import missions
+from app.services.mission_events import MissionEvent, MissionEvents
 from app.services.mission_runner import MissionRunner
+from app.services.observations import list_mission_observations
 
 router = APIRouter(prefix="/missions", tags=["missions"])
 
 Session = Annotated[AsyncSession, Depends(get_session)]
 Runner = Annotated[MissionRunner, Depends(get_mission_runner)]
+
+# Seconds a browser waits before it reconnects a dropped stream.
+RETRY_MS = 1000
 
 
 @router.post("", status_code=202)
@@ -46,3 +56,44 @@ async def decide_mission(
     """Approve or reject a mission awaiting approval; any other state answers 409."""
     mission = await missions.decide_mission(session, runner, mission_id, payload)
     return MissionRead.model_validate(mission)
+
+
+@router.get("/{mission_id}/observations")
+async def read_observations(mission_id: int, session: Session) -> ObservationList:
+    """Return the mission captures in time order; empty before it executes, 404 if unknown."""
+    await missions.get_mission(session, mission_id)
+    return ObservationList(observations=await list_mission_observations(session, mission_id))
+
+
+def _encode(event: MissionEvent | None) -> str:
+    """One server-sent event, or a heartbeat comment for `None`."""
+    if event is None:
+        return ": heartbeat\n\n"
+    return f"data: {json.dumps(event.as_json(), separators=(',', ':'))}\n\n"
+
+
+async def _sse(stream: AsyncIterator[MissionEvent | None]) -> AsyncIterator[str]:
+    """The text of a server-sent event stream: a retry hint, then each event."""
+    yield f"retry: {RETRY_MS}\n\n"
+    async for event in stream:
+        yield _encode(event)
+
+
+@router.get("/{mission_id}/events")
+async def stream_events(
+    mission_id: int,
+    events: Annotated[MissionEvents, Depends(get_mission_events)],
+    sessions: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+) -> StreamingResponse:
+    """Stream the mission events: a snapshot of what is stored, then live events.
+
+    A heartbeat comment keeps an idle stream open; it ends when the mission reaches an end state.
+    """
+    # A short session of its own: a dependency session would stay open for the whole stream.
+    async with sessions() as session:
+        await missions.get_mission(session, mission_id)
+    return StreamingResponse(
+        _sse(events_service.follow(mission_id, events, sessions)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

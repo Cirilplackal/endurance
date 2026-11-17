@@ -1,6 +1,7 @@
 """Integration tests for /missions: real Postgres, the real agents, a fake model and fake tools."""
 
 import asyncio
+import json
 from typing import Any
 
 import httpx
@@ -351,3 +352,82 @@ class TestStubGraph:
         created = await plan(client, mission_runner)
 
         assert (await read(client, created["id"]))["status"] == "awaiting_approval"
+
+
+def sse_events(body: str) -> list[dict[str, Any]]:
+    """The events in the text of a server-sent event stream; comments and hints are skipped."""
+    return [
+        json.loads(line.removeprefix("data: "))
+        for line in body.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
+class TestObservations:
+    async def test_an_unknown_mission_is_a_404(self, client: httpx.AsyncClient) -> None:
+        response = await client.get("/missions/999/observations")
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+    async def test_a_mission_that_has_not_executed_has_none(
+        self, client: httpx.AsyncClient, mission_runner: MissionRunner
+    ) -> None:
+        created = await plan(client, mission_runner)
+
+        response = await client.get(f"/missions/{created['id']}/observations")
+
+        assert response.status_code == 200
+        assert response.json() == {"observations": []}
+
+
+class TestEvents:
+    async def test_an_unknown_mission_is_a_404_in_the_common_error_shape(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        response = await client.get("/missions/999/events")
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+    async def test_a_finished_mission_streams_its_snapshot_and_the_response_ends(
+        self, client: httpx.AsyncClient, mission_runner: MissionRunner
+    ) -> None:
+        created = await plan(client, mission_runner)
+        await decide(client, created["id"], "reject", "No.")
+        await mission_runner.wait()
+
+        response = await client.get(f"/missions/{created['id']}/events")
+
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        assert response.headers["cache-control"] == "no-cache"
+        assert response.text.startswith("retry: 1000\n\n")
+        received = sse_events(response.text)
+        assert [e["type"] for e in received] == ["plan_ready", "status_changed"]
+        assert received[-1]["data"] == {"status": "rejected"}
+
+    async def test_every_event_is_type_time_and_data(
+        self, client: httpx.AsyncClient, mission_runner: MissionRunner
+    ) -> None:
+        created = await plan(client, mission_runner)
+        await decide(client, created["id"], "reject", None)
+        await mission_runner.wait()
+
+        received = sse_events((await client.get(f"/missions/{created['id']}/events")).text)
+
+        for event in received:
+            assert set(event) == {"type", "at", "data"}
+            assert event["at"].endswith("+00:00")
+
+    async def test_the_stream_does_not_hold_a_database_session_open(
+        self, client: httpx.AsyncClient, mission_runner: MissionRunner
+    ) -> None:
+        created = await plan(client, mission_runner)
+        await decide(client, created["id"], "reject", None)
+        await mission_runner.wait()
+
+        await client.get(f"/missions/{created['id']}/events")
+
+        # A session left in a transaction would stop this table change from finishing.
+        assert (await client.get(f"/missions/{created['id']}")).status_code == 200

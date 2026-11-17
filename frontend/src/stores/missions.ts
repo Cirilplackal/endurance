@@ -1,13 +1,24 @@
 // Mission store: the missions, the open one, and the actions that create and decide them.
 import { create } from "zustand";
 
-import { ApiError, createMission, decideMission, getMission, getMissions } from "@/lib/api";
-import type { CreateMissionBody, Mission } from "@/types/mission";
+import {
+  ApiError,
+  createMission,
+  decideMission,
+  getMission,
+  getMissions,
+  getObservations,
+} from "@/lib/api";
+import type { CreateMissionBody, Mission, MissionEvent, Observation } from "@/types/mission";
 
 interface MissionState {
   // Newest first; null until the first successful load.
   missions: Mission[] | null;
   openId: number | null;
+  // The captures of each mission, in time order, by mission ID.
+  observations: Record<number, Observation[]>;
+  // True while the open mission event stream is connected; polling pauses meanwhile.
+  streaming: boolean;
   // True while a create or a decision is on its way.
   busy: boolean;
   // One line for the operator about loading or refreshing; null when the last one worked.
@@ -17,6 +28,8 @@ interface MissionState {
   loadList: () => Promise<void>;
   open: (id: number | null) => void;
   refreshOpen: () => Promise<void>;
+  setStreaming: (streaming: boolean) => void;
+  applyEvent: (missionId: number, event: MissionEvent) => void;
   create: (body: CreateMissionBody) => Promise<boolean>;
   decide: (decision: "approve" | "reject", note?: string) => Promise<boolean>;
 }
@@ -29,6 +42,16 @@ export function upsertMission(missions: Mission[] | null, mission: Mission): Mis
     : [mission, ...list];
 }
 
+/** Puts `capture` in `captures` in time order, or replaces the one with the same ID. */
+export function upsertObservation(captures: Observation[], capture: Observation): Observation[] {
+  const rest = captures.filter((c) => c.id !== capture.id);
+  return [...rest, capture].sort((a, b) => a.captured_at_min - b.captured_at_min || a.id - b.id);
+}
+
+// Whether a refresh of the open mission is running, and whether another was asked for meanwhile.
+let refreshing = false;
+let refreshQueued = false;
+
 /** One line for an API failure: the backend message, or a generic one when it is down. */
 function describe(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.code !== "unreachable"
@@ -40,6 +63,8 @@ function describe(error: unknown, fallback: string): string {
 export const useMissionStore = create<MissionState>((set, get) => ({
   missions: null,
   openId: null,
+  observations: {},
+  streaming: false,
   busy: false,
   error: null,
   actionError: null,
@@ -58,13 +83,51 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   },
 
   async refreshOpen() {
+    // Events can arrive in bursts; one refresh at a time, and one more if asked meanwhile.
+    if (refreshing) {
+      refreshQueued = true;
+      return;
+    }
     const id = get().openId;
     if (id === null) return;
+    refreshing = true;
     try {
-      const mission = await getMission(id);
-      set((state) => ({ missions: upsertMission(state.missions, mission), error: null }));
+      const [mission, captures] = await Promise.all([getMission(id), getObservations(id)]);
+      set((state) => ({
+        missions: upsertMission(state.missions, mission),
+        observations: { ...state.observations, [id]: captures.observations },
+        error: null,
+      }));
     } catch (error) {
       set({ error: describe(error, "Could not refresh the mission.") });
+    } finally {
+      refreshing = false;
+      if (refreshQueued) {
+        refreshQueued = false;
+        void get().refreshOpen();
+      }
+    }
+  },
+
+  setStreaming(streaming) {
+    set({ streaming });
+  },
+
+  applyEvent(missionId, event) {
+    if (event.type === "capture") {
+      const capture = event.data.observation;
+      set((state) => ({
+        observations: {
+          ...state.observations,
+          [missionId]: upsertObservation(state.observations[missionId] ?? [], capture),
+        },
+      }));
+      return;
+    }
+    // The events that change what the mission row says: read the row, which also has the fields
+    // an event does not carry (the spec, the decision note). Steps and tool calls change nothing.
+    if (missionId === get().openId && event.type !== "agent_step" && event.type !== "tool_call") {
+      void get().refreshOpen();
     }
   },
 

@@ -6,6 +6,7 @@ import type {
   DecisionBody,
   Mission,
   MissionListResponse,
+  ObservationListResponse,
 } from "@/types/mission";
 
 /** Base URL of the backend; set NEXT_PUBLIC_API_URL in `.env`. */
@@ -103,6 +104,19 @@ export function getMissions(signal?: AbortSignal): Promise<MissionListResponse> 
 /** GET /missions/{id}. */
 export function getMission(id: number, signal?: AbortSignal): Promise<Mission> {
   return getJson(`/missions/${id}`, signal);
+}
+
+/** GET /missions/{id}/observations: the mission captures in time order. */
+export function getObservations(
+  id: number,
+  signal?: AbortSignal,
+): Promise<ObservationListResponse> {
+  return getJson(`/missions/${id}/observations`, signal);
+}
+
+/** The URL of the server-sent event stream of a mission, for `EventSource`. */
+export function missionEventsUrl(id: number): string {
+  return `${API_URL}/missions/${id}/events`;
 }
 
 /** POST /missions/{id}/decision: approve or reject a mission awaiting approval. */

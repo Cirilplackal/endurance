@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   getMission: vi.fn(),
   createMission: vi.fn(),
   decideMission: vi.fn(),
+  getObservations: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -29,6 +30,7 @@ vi.mock("@/components/globe/globe-view", () => ({ GlobeView: () => <div data-tes
 
 beforeEach(() => {
   Object.values(api).forEach((mock) => mock.mockReset());
+  api.getObservations.mockResolvedValue({ observations: [] });
   api.getMissions.mockResolvedValue({ missions: [] });
   useMissionStore.setState({ missions: null, openId: null, busy: false, error: null, actionError: null });
   useFleetStore.setState({ fleet: makeFleet() });

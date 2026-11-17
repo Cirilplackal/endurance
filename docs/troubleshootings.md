@@ -125,6 +125,18 @@ is not tied to the current work (tooling, environment, a library limit), it live
 - **Fix:** wait a second or two before capturing, and read the DOM with a script when a screenshot looks wrong.
 - **Lesson:** check the DOM before concluding a feature is broken.
 
+### A helper that waited on finished tasks froze the event loop (E5.2, 2026-11-17)
+- **Symptom:** a test hung and its own timeout never fired, even `asyncio.wait_for` around the call; the process had to be killed.
+- **Cause:** `while self._tasks: await asyncio.gather(*self._tasks.values())`. A finished task stays in the dict until its done callback runs, and the callback needs the event loop to take a turn. `gather` on tasks that are already done returns without yielding, so the loop condition never changed and the loop never got its turn.
+- **Fix:** wait only on tasks that are not done: `while pending := [t for t in tasks if not t.done()]: await gather(*pending)`.
+- **Lesson:** a `while` that depends on a callback must yield to the event loop each time round; a timeout cannot rescue code that never awaits anything.
+
+### An HTTP test client hides the timing of a stream (E5.2, 2026-11-17)
+- **Symptom:** a test of the server-sent event route could not show which events came before a connection and which after.
+- **Cause:** `httpx.ASGITransport` collects the whole response body before it returns, so a stream is only seen once it has ended.
+- **Fix:** test the generator behind the route (`follow`) for order, duplicates and heartbeats, and the route for its headers, its 404 and a finished mission; check live behaviour with `curl -N` against the real stack.
+- **Lesson:** test streaming logic below the HTTP layer.
+
 ### A test hung on the first mission because of an open transaction (E4.5, 2026-11-17)
 - **Symptom:** the first mission API test never finished; the background task stayed in the checkpointer's first call until the timeout.
 - **Cause:** LangGraph creates its tables with `CREATE INDEX CONCURRENTLY`, and PostgreSQL makes that statement wait for every transaction in the database that started before it. The test's shared session had a transaction open, so the statement waited for the test, and the test waited for the mission.

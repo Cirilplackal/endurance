@@ -6,6 +6,7 @@ PostgreSQL is the source of truth: every node's output and every status change i
 
 import asyncio
 import logging
+import time
 from collections.abc import Coroutine
 from typing import Any, Literal
 
@@ -19,13 +20,18 @@ from app.orchestration.checkpointer import MissionCheckpointer, thread_config
 from app.orchestration.errors import MissionFailedError
 from app.orchestration.graph import (
     AWAIT_APPROVAL,
+    COMMANDER_PARSE,
     COMMANDER_REPORT,
+    EXECUTE,
+    PLANNER_ALLOCATE,
+    SAFETY_VALIDATE,
     Graph,
     GraphNodes,
     build_graph,
 )
 from app.orchestration.state import Decision, MissionState
 from app.schemas.mission import MissionStatus
+from app.services.mission_events import MissionEvents, current_mission_id
 from app.services.mission_states import is_terminal, transition
 from app.services.satellite_tasking import (
     planned_satellite_ids,
@@ -44,6 +50,34 @@ RECOVERABLE_STATUSES = (MissionStatus.PLANNING, MissionStatus.EXECUTING)
 
 OperatorDecision = Literal["approve", "reject"]
 
+# The agent that owns each graph node, as named in `agent_step` events.
+AGENT_OF_NODE = {
+    COMMANDER_PARSE: "commander",
+    PLANNER_ALLOCATE: "planner",
+    SAFETY_VALIDATE: "safety",
+    EXECUTE: "executor",
+    COMMANDER_REPORT: "commander",
+}
+
+
+def step_summary(node: str, update: dict[str, Any]) -> str:
+    """One line saying what a node produced, for its `agent_step` event."""
+    if node == COMMANDER_PARSE and "spec" in update:
+        return "Sensors needed: " + ", ".join(update["spec"]["required_capabilities"]) + "."
+    if node == PLANNER_ALLOCATE and "plan" in update:
+        plan = update["plan"]
+        return f"{plan['planner']} plan with {len(plan['assignments'])} assignments."
+    if node == SAFETY_VALIDATE and "safety" in update:
+        if update["safety"]["passed"]:
+            return "Safety check passed."
+        return f"Safety check failed: {len(update['safety']['issues'])} issues."
+    if node == EXECUTE and "execution" in update:
+        execution = update["execution"]
+        return f"{len(execution['captured'])} captured, {len(execution['skipped'])} skipped."
+    if node == COMMANDER_REPORT and "report" in update:
+        return str(update["report"].get("summary", "Report written."))
+    return "Done."
+
 
 class MissionNodeError(Exception):
     """A node reported a failure by returning an `error` instead of raising."""
@@ -57,7 +91,9 @@ class MissionRunner:
         session_factory: async_sessionmaker[AsyncSession],
         checkpointer: MissionCheckpointer,
         nodes: GraphNodes | None = None,
+        events: MissionEvents | None = None,
     ) -> None:
+        self._events = events or MissionEvents()
         self._sessions = session_factory
         self._checkpointer = checkpointer
         self._nodes = nodes
@@ -68,9 +104,11 @@ class MissionRunner:
         """Move a draft mission to planning and run its graph in the background to the pause."""
         async with self._sessions() as session:
             mission = await self._lock(session, mission_id)
+            previous = mission.status
             mission.status = transition(mission.status, MissionStatus.PLANNING)
             initial = self._initial_input(mission)
             await session.commit()
+        self._publish_status(mission_id, MissionStatus.PLANNING, previous)
         self._spawn(mission_id, self._run(mission_id, initial))
 
     async def resume(self, mission_id: int, decision: OperatorDecision, note: str | None) -> None:
@@ -83,12 +121,14 @@ class MissionRunner:
         async with self._sessions() as session:
             mission = await self._lock(session, mission_id)
             target = MissionStatus.EXECUTING if approved else MissionStatus.REJECTED
+            previous = mission.status
             mission.status = transition(mission.status, target)
             mission.decision_note = note
             if approved:
                 # The satellites of the plan are busy until the mission ends.
                 await task_satellites(session, planned_satellite_ids(mission.plan))
             await session.commit()
+        self._publish_status(mission_id, target, previous)
         command: Command[Decision] = Command(resume=Decision(approved=approved, note=note))
         self._spawn(mission_id, self._run(mission_id, command))
 
@@ -116,8 +156,10 @@ class MissionRunner:
 
     async def wait(self) -> None:
         """Wait until every background run has stopped, at its pause or its end."""
-        while self._tasks:
-            await asyncio.gather(*self._tasks.values())
+        # A run that has finished stays in `_tasks` until its done callback runs, which needs a
+        # turn of the event loop: looping on `_tasks` itself would spin without ever giving it one.
+        while pending := [task for task in self._tasks.values() if not task.done()]:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def close(self) -> None:
         """Cancel the runs in flight (recovery will continue them) and close the checkpointer."""
@@ -215,10 +257,30 @@ class MissionRunner:
         self, graph: Graph, mission_id: int, graph_input: MissionState | Command[Decision] | None
     ) -> None:
         """Stream the graph and write each step to the row, until it ends or pauses."""
+        # Tool calls made while this task runs are tied to this mission (see `MissionEvents`).
+        token = current_mission_id.set(mission_id)
+        try:
+            await self._stream(graph, mission_id, graph_input)
+        finally:
+            current_mission_id.reset(token)
+
+    async def _stream(
+        self, graph: Graph, mission_id: int, graph_input: MissionState | Command[Decision] | None
+    ) -> None:
+        """The loop of `_drive`: each node output goes to the row, then out as events."""
         stream = graph.astream(graph_input, thread_config(mission_id), stream_mode="updates")
+        plan: dict[str, Any] | None = None
+        mark = time.perf_counter()
         async for chunk in stream:
             for node, update in chunk.items():
                 if node == INTERRUPT_KEY:
+                    # `update` holds the interrupts; the first has the plan the operator is shown.
+                    shown = update[0].value.get("plan") or {}
+                    self._events.publish(
+                        mission_id,
+                        "awaiting_approval",
+                        {"assignments": len(shown.get("assignments", []))},
+                    )
                     await self._apply(mission_id, MissionStatus.AWAITING_APPROVAL)
                     logger.info("mission %s: waiting for the operator", mission_id)
                     continue
@@ -227,10 +289,32 @@ class MissionRunner:
                     raise MissionNodeError(update["error"])
                 stored = {key: update[key] for key in STORED_KEYS if key in update}
                 finished = node == COMMANDER_REPORT
+                if node in AGENT_OF_NODE:
+                    # Before the row is written: the last step must come before the terminal
+                    # status, which ends the stream.
+                    now = time.perf_counter()
+                    self._events.publish(
+                        mission_id,
+                        "agent_step",
+                        {
+                            "agent": AGENT_OF_NODE[node],
+                            "step": node,
+                            "summary": step_summary(node, update),
+                            # Since the previous step of this run, so the first includes start-up.
+                            "duration_ms": round((now - mark) * 1000, 1),
+                        },
+                    )
+                    mark = now
                 await self._apply(
                     mission_id, MissionStatus.COMPLETED if finished else None, **stored
                 )
                 logger.info("mission %s: %s done", mission_id, node)
+                # The plan and its safety report are both stored once the safety step is done.
+                plan = update.get("plan", plan)
+                if node == SAFETY_VALIDATE and plan is not None:
+                    self._events.publish(
+                        mission_id, "plan_ready", {"plan": plan, "safety": update["safety"]}
+                    )
 
     async def _apply(
         self, mission_id: int, status: MissionStatus | None = None, **columns: Any
@@ -240,6 +324,7 @@ class MissionRunner:
             return
         async with self._sessions() as session:
             mission = await self._lock(session, mission_id)
+            previous = mission.status
             if status is not None:
                 mission.status = transition(mission.status, status)
             for name, value in columns.items():
@@ -247,6 +332,20 @@ class MissionRunner:
             if status is MissionStatus.COMPLETED:
                 await release_satellites(session, mission.id, planned_satellite_ids(mission.plan))
             await session.commit()
+        # After the commit, so a client that reads the database on connect already sees it. The
+        # report comes before a terminal status, which ends the stream.
+        if "report" in columns:
+            self._events.publish(mission_id, "report_ready", {"report": columns["report"]})
+        if status is not None:
+            self._publish_status(mission_id, status, previous)
+
+    def _publish_status(
+        self, mission_id: int, status: MissionStatus, previous: MissionStatus
+    ) -> None:
+        """Tell the clients following `mission_id` that its status changed."""
+        self._events.publish(
+            mission_id, "status_changed", {"status": status.value, "previous": previous.value}
+        )
 
     async def _fail(self, mission_id: int, exc: Exception) -> None:
         """Mark the mission failed and record why; a mission that already ended is left as is."""
@@ -265,7 +364,8 @@ class MissionRunner:
                         message,
                     )
                     return
-                was_executing = mission.status is MissionStatus.EXECUTING
+                previous = mission.status
+                was_executing = previous is MissionStatus.EXECUTING
                 mission.status = transition(mission.status, MissionStatus.FAILED)
                 mission.error = message
                 if was_executing:
@@ -273,5 +373,7 @@ class MissionRunner:
                         session, mission.id, planned_satellite_ids(mission.plan)
                     )
                 await session.commit()
+            self._events.publish(mission_id, "error", {"message": message})
+            self._publish_status(mission_id, MissionStatus.FAILED, previous)
         except Exception:  # noqa: BLE001 - nothing more can be done if the database is gone
             logger.exception("mission %s: could not record the failure", mission_id)
