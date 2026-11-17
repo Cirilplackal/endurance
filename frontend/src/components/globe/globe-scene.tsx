@@ -12,6 +12,7 @@ import { createLandImageryProvider } from "./land-imagery";
 import { landPolygons, type LandPolygon } from "./land-tile";
 import { addHotspotLayer } from "./hotspot-layer";
 import { addLimbOutline } from "./limb-outline";
+import { addMissionLayer } from "./mission-layer";
 import { addSatelliteLayer } from "./satellite-layer";
 
 import "cesium/Build/Cesium/Widgets/widgets.css";
@@ -103,7 +104,9 @@ export default function GlobeScene() {
       fire: readGlobeColour("hotspot"),
       select: readGlobeColour("select"),
     });
+    const removeMission = addMissionLayer(viewer, { select: readGlobeColour("select") });
     return () => {
+      removeMission();
       removeHotspots();
       removeSatellites();
     };

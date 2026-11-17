@@ -113,6 +113,18 @@ is not tied to the current work (tooling, environment, a library limit), it live
 
 ## Local environment and tooling
 
+### Cesium cropped the region it was asked to frame (E4.6, 2026-11-17)
+- **Symptom:** after opening a mission the globe showed only a strip of its region, or none of the outline.
+- **Cause:** two things. `camera.setView({ destination: rectangle })` fits the rectangle by its width, so on a wide, short canvas the height does not fit. And the canvas shrank after the call, when the detail panel below it mounted.
+- **Fix:** `framingBox` widens the box until its height fits the canvas aspect, and the detail panel has a fixed height so the canvas never resizes after framing.
+- **Lesson:** frame the camera from the canvas size, and keep the canvas size stable once it is framed.
+
+### A browser screenshot showed the page before the click took effect (E4.6, 2026-11-17)
+- **Symptom:** screenshots right after a click or a typed value showed the old state, and a "missing" error that was really there a moment later.
+- **Cause:** the capture can run before React has re-rendered; typing through key events also missed a controlled textarea until a field value was set directly.
+- **Fix:** wait a second or two before capturing, and read the DOM with a script when a screenshot looks wrong.
+- **Lesson:** check the DOM before concluding a feature is broken.
+
 ### A test hung on the first mission because of an open transaction (E4.5, 2026-11-17)
 - **Symptom:** the first mission API test never finished; the background task stayed in the checkpointer's first call until the timeout.
 - **Cause:** LangGraph creates its tables with `CREATE INDEX CONCURRENTLY`, and PostgreSQL makes that statement wait for every transaction in the database that started before it. The test's shared session had a transaction open, so the statement waited for the test, and the test waited for the mission.

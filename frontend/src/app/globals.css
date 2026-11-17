@@ -35,6 +35,11 @@
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
+/* Scrollbars and form controls follow the dark theme; there is no light theme in Phase 1. */
+:root {
+  color-scheme: dark;
+}
+
 /* Globe colours, read at runtime by src/lib/design-tokens.ts because WebGL cannot use classes.
    Each one points at a design token; no colour value is repeated. */
 :root {
