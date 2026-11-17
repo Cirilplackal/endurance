@@ -4,10 +4,11 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Satellite
+from app.models import Mission, Observation, Satellite
+from app.schemas.mission import MissionStatus
 from app.schemas.satellite import SatelliteStatus
 
 WORLD_LAND = [-180.0, -60.0, 180.0, 75.0]
@@ -31,7 +32,7 @@ def _body(found: dict[str, Any], **overrides: Any) -> dict[str, Any]:
 async def test_capture_inside_the_footprint_returns_a_preview(client: httpx.AsyncClient) -> None:
     found = await _a_pass(client)
 
-    response = await client.post("/internal/observations", json=_body(found, mission_id=3))
+    response = await client.post("/internal/observations", json=_body(found))
 
     assert response.status_code == 200
     body = response.json()
@@ -39,7 +40,8 @@ async def test_capture_inside_the_footprint_returns_a_preview(client: httpx.Asyn
     assert body["hotspot_id"] == found["hotspot_id"]
     assert body["sensor_type"] == found["sensor_type"]
     assert body["captured_at_min"] == found["start_min"]
-    assert body["mission_id"] == 3
+    assert body["mission_id"] is None
+    assert body["observation_id"] is None
     assert body["simulated"] is True
     assert body["persisted"] is False
     assert 0 <= body["confidence"] <= 1
@@ -165,3 +167,71 @@ async def test_unknown_hotspot_returns_404(client: httpx.AsyncClient) -> None:
 
     assert response.status_code == 404
     assert "Hotspot 99999" in response.json()["error"]["message"]
+
+
+async def _a_mission(session: AsyncSession, status: MissionStatus) -> int:
+    mission = Mission(objective="Watch.", region_bbox=WORLD_LAND, status=status)
+    session.add(mission)
+    await session.commit()
+    return mission.id
+
+
+class TestWithAMission:
+    async def test_a_capture_with_a_mission_is_stored_and_charged(
+        self, client: httpx.AsyncClient, session: AsyncSession
+    ) -> None:
+        found = await _a_pass(client, 3)
+        mission_id = await _a_mission(session, MissionStatus.EXECUTING)
+
+        response = await client.post(
+            "/internal/observations", json=_body(found, mission_id=mission_id)
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["persisted"] is True
+        assert body["observation_id"] is not None
+        assert body["mission_id"] == mission_id
+        assert body["simulated"] is True
+        stored = await session.get(Observation, body["observation_id"])
+        assert stored is not None
+        assert stored.reading == body["reading"]
+        battery = (
+            await session.execute(select(Satellite.battery_pct).where(Satellite.id == 3))
+        ).scalar_one()
+        assert battery == 97.0
+
+    async def test_the_same_capture_twice_is_stored_and_charged_once(
+        self, client: httpx.AsyncClient, session: AsyncSession
+    ) -> None:
+        found = await _a_pass(client, 3)
+        mission_id = await _a_mission(session, MissionStatus.EXECUTING)
+        body = _body(found, mission_id=mission_id)
+
+        first = (await client.post("/internal/observations", json=body)).json()
+        second = (await client.post("/internal/observations", json=body)).json()
+
+        assert second["observation_id"] == first["observation_id"]
+        count = (await session.execute(select(func.count()).select_from(Observation))).scalar_one()
+        assert count == 1
+
+    async def test_a_mission_that_is_not_executing_cannot_store_a_capture(
+        self, client: httpx.AsyncClient, session: AsyncSession
+    ) -> None:
+        found = await _a_pass(client)
+        mission_id = await _a_mission(session, MissionStatus.AWAITING_APPROVAL)
+
+        response = await client.post(
+            "/internal/observations", json=_body(found, mission_id=mission_id)
+        )
+
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "mission_not_executing"
+
+    async def test_an_unknown_mission_returns_404(self, client: httpx.AsyncClient) -> None:
+        found = await _a_pass(client)
+
+        response = await client.post("/internal/observations", json=_body(found, mission_id=999))
+
+        assert response.status_code == 404
+        assert "Mission 999" in response.json()["error"]["message"]

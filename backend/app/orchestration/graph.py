@@ -66,8 +66,21 @@ async def stub_execute(state: MissionState) -> dict[str, Any]:
 
 
 async def stub_commander_report(state: MissionState) -> dict[str, Any]:
-    """Stub: a fixed closing report."""
-    return {"report": {"summary": "Stub report: the mission ran to its end.", "observations": 0}}
+    """Stub: a fixed closing report, or a count of the captures if the run executed any."""
+    execution = state.get("execution")
+    if execution is None:
+        return {
+            "report": {"summary": "Stub report: the mission ran to its end.", "observations": 0}
+        }
+    stored, skipped = len(execution["captured"]), execution["skipped"]
+    return {
+        "report": {
+            "summary": f"{stored} of {stored + len(skipped)} planned captures stored; "
+            f"{len(skipped)} skipped.",
+            "observations": stored,
+            "skipped": skipped,
+        }
+    }
 
 
 @dataclass(frozen=True)

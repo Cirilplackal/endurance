@@ -1,0 +1,321 @@
+"""Integration test: a mission from objective to stored observations, through the real MCP chain.
+
+The runner, the graph, the checkpointer and Postgres are real, and the agents reach the backend
+only through the in-process MCP server (client, server, backend, database). Only the language
+model is replaced by a fake that picks the first passes of the list.
+"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.agents.nodes import build_nodes
+from app.core.missions import get_mission_runner
+from app.models import Mission, Observation, Satellite
+from app.orchestration.checkpointer import MissionCheckpointer
+from app.orchestration.state import MissionState
+from app.schemas.mission import MissionPlan, MissionStatus
+from app.schemas.satellite import SatelliteStatus
+from app.services.mission_runner import MissionRunner
+from tests.factories import FakeProvider
+from tests.integration.api.test_mcp_chain import connected
+
+WORLD_LAND = [-180.0, -60.0, 180.0, 75.0]
+ALL_SENSORS = '{"required_capabilities": ["thermal", "optical", "radar", "weather"]}'
+# The first three passes of the list: the strongest fire seen by up to three satellites.
+PICKS = (
+    '{"picks": [{"pass_number": 1, "reason": "First."}, {"pass_number": 2, "reason": "Second."},'
+    ' {"pass_number": 3, "reason": "Third."}], "summary": "Three looks."}'
+)
+READING_KEYS = {
+    "optical": {"smoke_visible", "resolution_m"},
+    "radar": {"burn_area_km2"},
+    "thermal": {"brightness_k"},
+    "weather": {"cloud_cover_pct", "wind_kph", "wind_dir_deg"},
+}
+
+
+class Chain:
+    """A runner whose agents use the real MCP chain, and what the test needs to look at."""
+
+    runner: MissionRunner
+
+    def __init__(self, sessions: Any, nodes: Any) -> None:
+        self.nodes = nodes
+        self.sessions = sessions
+        # Satellite statuses seen at the moment execute started.
+        self.statuses_during_execute: dict[int, SatelliteStatus] = {}
+
+    async def statuses(self) -> dict[int, SatelliteStatus]:
+        async with self.sessions() as session:
+            rows = await session.execute(select(Satellite.id, Satellite.status))
+            return {row.id: row.status for row in rows}
+
+
+@asynccontextmanager
+async def open_chain(app: FastAPI, database_url: str) -> AsyncIterator[Chain]:
+    """The chain for one test. Not a fixture: the MCP session must open and close in one task."""
+    async with connected(app) as mcp_client:
+        engine = create_async_engine(database_url)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        nodes = build_nodes(FakeProvider(ALL_SENSORS, PICKS), mcp_client.langchain_tools)
+        watched = Chain(sessions, nodes)
+        real_execute = nodes.execute
+
+        async def watching_execute(state: MissionState) -> dict[str, Any]:
+            watched.statuses_during_execute = await watched.statuses()
+            return await real_execute(state)
+
+        # Patched before the runner compiles its graph, which is when it takes the nodes.
+        object.__setattr__(nodes, "execute", watching_execute)
+        runner = MissionRunner(sessions, MissionCheckpointer(database_url), nodes)
+        watched.runner = runner
+        await runner.prepare()
+        app.dependency_overrides[get_mission_runner] = lambda: runner
+        yield watched
+        await runner.close()
+        await engine.dispose()
+
+
+async def planned(client: httpx.AsyncClient, chain: Chain) -> dict[str, Any]:
+    """Create a mission and wait until it is awaiting approval."""
+    response = await client.post(
+        "/missions", json={"objective": "Watch the fires.", "region_bbox": WORLD_LAND}
+    )
+    assert response.status_code == 202
+    await chain.runner.wait()
+    mission: dict[str, Any] = (await client.get(f"/missions/{response.json()['id']}")).json()
+    assert mission["status"] == "awaiting_approval", mission
+    return mission
+
+
+async def observations(chain: Chain, mission_id: int) -> list[Observation]:
+    async with chain.sessions() as session:
+        result = await session.execute(
+            select(Observation).where(Observation.mission_id == mission_id).order_by(Observation.id)
+        )
+        return list(result.scalars())
+
+
+async def levels(chain: Chain) -> dict[int, tuple[float, float]]:
+    async with chain.sessions() as session:
+        rows = await session.execute(
+            select(Satellite.id, Satellite.battery_pct, Satellite.storage_pct)
+        )
+        return {row.id: (row.battery_pct, row.storage_pct) for row in rows}
+
+
+async def approve(client: httpx.AsyncClient, chain: Chain, mission_id: int) -> dict[str, Any]:
+    response = await client.post(f"/missions/{mission_id}/decision", json={"decision": "approve"})
+    assert response.status_code == 200
+    await chain.runner.wait()
+    final: dict[str, Any] = (await client.get(f"/missions/{mission_id}")).json()
+    return final
+
+
+async def test_an_approved_mission_completes_with_one_observation_per_assignment(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+
+        final = await approve(client, chain, mission["id"])
+
+        assert final["status"] == "completed", final
+        stored = await observations(chain, mission["id"])
+        assert len(stored) == len(mission["plan"]["assignments"]) == 3
+        assert final["report"]["observations"] == 3
+        assert final["report"]["skipped"] == []
+
+
+async def test_each_observation_has_the_reading_for_its_sensor(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+
+        await approve(client, chain, mission["id"])
+
+        for row in await observations(chain, mission["id"]):
+            assert set(row.reading) == READING_KEYS[row.sensor_type.value]
+            assert 0 <= row.confidence <= 1
+            assert row.data_size_mb > 0
+            assert row.simulated is True
+
+
+async def test_resources_equal_the_values_worked_out_by_hand(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        before = await levels(chain)
+
+        await approve(client, chain, mission["id"])
+
+        after = await levels(chain)
+        stored = await observations(chain, mission["id"])
+        # By hand, per satellite: replay its captures in time order from the levels it started with,
+        # charging 3 percent battery and 5 percent storage, and recharging 0.04 percent a minute
+        # between two captures (not before the first), capped at 100.
+        for satellite_id, (battery, storage) in before.items():
+            times = sorted(
+                row.captured_at_min for row in stored if row.satellite_id == satellite_id
+            )
+            for index, at_min in enumerate(times):
+                if index:
+                    battery = min(100.0, battery + 0.04 * (at_min - times[index - 1]))
+                battery -= 3.0
+                storage += 5.0
+            assert after[satellite_id] == pytest.approx((battery, storage))
+        assert any(after[s] != before[s] for s in before)
+
+
+async def test_assigned_satellites_are_tasked_during_execution_and_available_after(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        assigned = {a["satellite_id"] for a in mission["plan"]["assignments"]}
+        assert (await chain.statuses()) == dict.fromkeys(range(1, 5), SatelliteStatus.AVAILABLE)
+
+        await approve(client, chain, mission["id"])
+
+        during = chain.statuses_during_execute
+        assert {s for s, status in during.items() if status is SatelliteStatus.TASKED} == assigned
+        assert (await chain.statuses()) == dict.fromkeys(range(1, 5), SatelliteStatus.AVAILABLE)
+
+
+async def test_executing_the_plan_a_second_time_stores_and_charges_nothing_more(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        final = await approve(client, chain, mission["id"])
+        stored = await observations(chain, mission["id"])
+        charged = await levels(chain)
+
+        # What a crash and a restart would do: the execute step runs again from the same plan.
+        again = await chain.nodes.execute(
+            MissionState(mission_id=mission["id"], plan=final["plan"])
+        )
+
+        assert [c["observation_id"] for c in again["execution"]["captured"]] == [
+            row.id
+            for row in sorted(
+                stored, key=lambda r: (r.captured_at_min, r.satellite_id, r.hotspot_id)
+            )
+        ]
+        assert len(await observations(chain, mission["id"])) == len(stored)
+        assert await levels(chain) == charged
+
+
+async def test_a_satellite_below_the_battery_limit_is_skipped_and_the_skip_is_recorded(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        satellites = [a["satellite_id"] for a in mission["plan"]["assignments"]]
+        assert len(set(satellites)) >= 2, "the fake picks must involve two satellites"
+        weak = satellites[0]
+        async with chain.sessions() as session:
+            await session.execute(
+                update(Satellite).where(Satellite.id == weak).values(battery_pct=10.0)
+            )
+            await session.commit()
+
+        final = await approve(client, chain, mission["id"])
+
+        assert final["status"] == "completed", final
+        skipped = final["report"]["skipped"]
+        assert skipped
+        assert all(item["satellite_id"] == weak for item in skipped)
+        assert all("battery" in item["reason"] for item in skipped)
+        stored = await observations(chain, mission["id"])
+        assert weak not in {row.satellite_id for row in stored}
+        assert len(stored) + len(skipped) == len(mission["plan"]["assignments"])
+        assert final["report"]["observations"] == len(stored)
+
+
+async def test_a_mission_where_no_capture_succeeds_fails_and_frees_the_online_satellites(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+        assigned = {a["satellite_id"] for a in mission["plan"]["assignments"]}
+        async with chain.sessions() as session:
+            await session.execute(
+                update(Satellite)
+                .where(Satellite.id.in_(assigned))
+                .values(status=SatelliteStatus.OFFLINE)
+            )
+            await session.commit()
+
+        final = await approve(client, chain, mission["id"])
+
+        assert final["status"] == "failed"
+        assert "No capture succeeded" in final["error"]
+        assert "offline" in final["error"]
+        assert await observations(chain, mission["id"]) == []
+        # Offline satellites stay offline; the release touches only tasked ones.
+        statuses = await chain.statuses()
+        assert all(statuses[s] is SatelliteStatus.OFFLINE for s in assigned)
+
+
+async def test_a_rejected_mission_never_tasks_a_satellite(
+    client: httpx.AsyncClient,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+
+        response = await client.post(
+            f"/missions/{mission['id']}/decision", json={"decision": "reject"}
+        )
+        await chain.runner.wait()
+
+        assert response.json()["status"] == "rejected"
+        assert (await chain.statuses()) == dict.fromkeys(range(1, 5), SatelliteStatus.AVAILABLE)
+        assert await observations(chain, mission["id"]) == []
+
+
+async def test_the_plan_the_run_executed_is_the_plan_that_was_approved(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    app: FastAPI,
+    database_url: str,
+) -> None:
+    async with open_chain(app, database_url) as chain:
+        mission = await planned(client, chain)
+
+        await approve(client, chain, mission["id"])
+
+        row = (
+            await session.execute(select(Mission).where(Mission.id == mission["id"]))
+        ).scalar_one()
+        plan = MissionPlan.model_validate(row.plan)
+        stored = await observations(chain, mission["id"])
+        assert {(a.satellite_id, a.hotspot_id, a.start_min) for a in plan.assignments} == {
+            (o.satellite_id, o.hotspot_id, o.captured_at_min) for o in stored
+        }
+        assert row.status is MissionStatus.COMPLETED

@@ -11,7 +11,13 @@ from typing import Any
 from langchain_core.tools import BaseTool
 
 from app.agents.commander import parse_objective
-from app.agents.facts import facts_from_json, facts_to_json, gather_facts
+from app.agents.facts import (
+    attempt_mcp_tool,
+    facts_from_json,
+    facts_to_json,
+    find_tool,
+    gather_facts,
+)
 from app.agents.planner import plan_mission
 from app.agents.safety import validate_plan
 from app.llm.provider import LLMProvider
@@ -23,6 +29,15 @@ from app.schemas.mission import MissionPlan, MissionSpec
 logger = logging.getLogger(__name__)
 
 ToolSource = Callable[[], Awaitable[Sequence[BaseTool]]]
+
+
+def planned_arguments(planned: dict[str, Any]) -> dict[str, Any]:
+    """The `simulate_observation` arguments for one planned capture."""
+    return {
+        "satellite_id": planned["satellite_id"],
+        "hotspot_id": planned["hotspot_id"],
+        "at_min": planned["start_min"],
+    }
 
 
 def build_nodes(provider: LLMProvider, tool_source: ToolSource) -> GraphNodes:
@@ -77,11 +92,38 @@ def build_nodes(provider: LLMProvider, tool_source: ToolSource) -> GraphNodes:
             )
         return {"safety": report.model_dump(mode="json")}
 
+    async def execute(state: MissionState) -> dict[str, Any]:
+        plan = MissionPlan.model_validate(state["plan"])
+        tool = find_tool(await tools(), "simulate_observation")
+        captured: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        # Time order; each capture is recorded at its planned sim time, without waiting for it.
+        for assignment in sorted(
+            plan.assignments, key=lambda a: (a.start_min, a.satellite_id, a.hotspot_id)
+        ):
+            planned = {
+                "satellite_id": assignment.satellite_id,
+                "hotspot_id": assignment.hotspot_id,
+                "start_min": assignment.start_min,
+            }
+            result, refusal = await attempt_mcp_tool(
+                tool, {**planned_arguments(planned), "mission_id": state["mission_id"]}
+            )
+            if result is None or result.get("persisted") is not True:
+                skipped.append({**planned, "reason": refusal or "The capture was not stored."})
+                continue
+            captured.append({**planned, "observation_id": result.get("observation_id")})
+        if not captured:
+            raise MissionFailedError(
+                f"No capture succeeded, so the mission has no observations. {skipped[0]['reason']}"
+            )
+        return {"execution": {"captured": captured, "skipped": skipped}}
+
     defaults = GraphNodes()
     return GraphNodes(
         commander_parse=commander_parse,
         planner_allocate=planner_allocate,
         safety_validate=safety_validate,
-        execute=defaults.execute,
+        execute=execute,
         commander_report=defaults.commander_report,
     )

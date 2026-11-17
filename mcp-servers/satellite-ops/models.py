@@ -109,9 +109,11 @@ class PassList(BaseModel):
 
 
 class Observation(BaseModel):
-    """A simulated capture. It is a preview: nothing is stored and no battery is used."""
+    """A simulated capture: stored and charged with a mission ID, a preview without one."""
 
     mission_id: int | None
+    # The stored row; null for a preview.
+    observation_id: int | None = None
     satellite_id: int
     sensor_type: SensorType
     hotspot_id: int

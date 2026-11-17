@@ -109,7 +109,13 @@ null until their step has run. `error` is null unless the mission failed; then i
 ### `observations`
 `id`, `mission_id`, `satellite_id`, `sensor_type`, `hotspot_id`, `captured_at_min`
 (sim time), `footprint_lat`, `footprint_lon`, `reading` (JSONB), `confidence` (0–1),
-`data_size_mb`, `simulated` (always true), `created_at`
+`data_size_mb`, `simulated` (always true, a CHECK), `created_at`
+
+Migration `0005`. `mission_id` references `missions` (deleted with its mission), `satellite_id`
+and `hotspot_id` reference their tables. The table is **unique on `mission_id`, `satellite_id`,
+`hotspot_id` and `captured_at_min`**: that is what makes executing a plan twice safe. An
+observation is stored only by `POST /internal/observations` with a `mission_id`, in the same
+transaction that charges the satellite (section 6).
 
 `reading` by sensor: thermal `{ "brightness_k": float }`, optical
 `{ "smoke_visible": bool, "resolution_m": float }`, radar `{ "burn_area_km2": float }`,
@@ -226,10 +232,10 @@ commander_parse -> planner_allocate -> safety_validate -> await_approval -> exec
 `MissionState` (`orchestration/state.py`) is plain JSON: `mission_id`, `objective`, `region_bbox`,
 `priority` (the operator's input), `spec`, `plan`, `safety`, `report` (each filled by its node),
 `decision` (`{approved, note}`) and `error`. The five nodes other than `await_approval` come from
-`GraphNodes`, whose defaults are stubs with fixed output. The app builds the real parse, plan and
-safety nodes with `agents/nodes.py` (see "Agents" below); `execute` and `commander_report` stay
-stubs until Sprint 5 and Sprint 6. `MissionState` also holds `facts`, the fleet, hotspots and passes
-the planner used, which the safety step checks against. `await_approval` calls LangGraph's `interrupt`
+`GraphNodes`, whose defaults are stubs with fixed output. The app builds the real parse, plan,
+safety and execute nodes with `agents/nodes.py` (see "Agents" below); `commander_report` stays a
+stub until Sprint 6. `MissionState` also holds `facts`, the fleet, hotspots and passes the planner
+used, which the safety step checks against, and `execution`, what the execute step did. `await_approval` calls LangGraph's `interrupt`
 with `{mission_id, plan, safety}` and resumes with the operator's `Decision`.
 
 `orchestration/checkpointer.py` (`MissionCheckpointer`) saves the state after every step with the
@@ -279,6 +285,25 @@ database, service, HTTP client or backend API (a test checks the imports).
      is recorded as `Type: message`).
 - **`safety_validate`**: runs `validate_plan` again on the saved plan and facts; a failure ends the
   mission as `failed`.
+- **`execute`** (`agents/nodes.py`): walks the plan in time order and calls the
+  `simulate_observation` MCP tool for each assignment, with the mission ID; it uses no other
+  route to the world. Execution is time-accelerated: each capture is recorded at its planned sim
+  time and the run does not wait for the sim clock. A capture the backend refuses (offline, low
+  battery, full storage, out of view, cooldown) is skipped and recorded; a tool that cannot be
+  reached fails the mission. The result is `state.execution = { captured: [{satellite_id,
+  hotspot_id, start_min, observation_id}], skipped: [{satellite_id, hotspot_id, start_min,
+  reason}] }`. If nothing was captured the mission becomes `failed` (`No capture succeeded ...`
+  with the first reason); otherwise it goes on to `completed`. Running the step again, as after a
+  crash, is safe: stored captures come back as they are and nothing is charged twice.
+- **`commander_report`** (still a stub): `report = { summary, observations, skipped }` from
+  `state.execution`, for example `2 of 3 planned captures stored; 1 skipped.`
+
+**Satellite tasking** (`services/satellite_tasking.py`). Approving a plan, in the same transaction
+that moves the mission to `executing`, marks the plan's `available` satellites `tasked`; offline
+and already tasked ones are left alone. When the mission ends as `completed`, or `failed` after
+executing, its tasked satellites return to `available`, unless another executing mission still
+plans to use them. A tasked satellite is refused by the safety check, so two missions cannot book
+the same one; a rejected mission never tasks any.
 
 Prompts are in `backend/app/llm/prompts/` (`commander_parse.py`, `planner_choose.py`). The model
 runs with thinking off (decision 004). Evaluate with `uv run python -m scripts.planner_eval`.
@@ -366,20 +391,37 @@ Internal routes, used only by the MCP server:
 | Method and path | Purpose |
 |---|---|
 | `POST /internal/passes` | Body `{ region_bbox, window_min? }`; returns candidate passes, ordered by `start_min` |
-| `POST /internal/observations` | Body `{ mission_id?, satellite_id, hotspot_id, at_min }`; simulates one capture (a preview in Sprint 3) |
+| `POST /internal/observations` | Body `{ mission_id?, satellite_id, hotspot_id, at_min }`; with a `mission_id` it stores the capture and charges the satellite, without one it is a preview |
 
-`POST /internal/observations` (Sprint 3: a preview). It returns 404 if the satellite or hotspot does
-not exist, and 409 with a reason if the satellite is offline (`satellite_cannot_capture`), has
-battery at or below `MIN_BATTERY_PCT` or full storage (`satellite_cannot_capture`), or the hotspot
-is outside the footprint at `at_min` (`hotspot_not_in_footprint`). On success it returns
-`{ mission_id, satellite_id, sensor_type, hotspot_id, captured_at_min, footprint_lat,
-footprint_lon, reading, confidence, data_size_mb, simulated: true, persisted: false }`.
-`mission_id` is optional and only echoed. **Nothing is stored and no battery or storage is
-charged**; saving the record and charging resources arrive with the `observations` table in
-Sprint 5, when `persisted` becomes true. The reading is deterministic: the same satellite,
-hotspot and `at_min` always give the same values, derived from a hash, in the per-sensor
-shapes of section 4. `data_size_mb` is 120 optical, 250 radar, 40 thermal, 20 weather. See
-`backend/app/simulation/observation.py`.
+`POST /internal/observations` returns
+`{ mission_id, observation_id, satellite_id, sensor_type, hotspot_id, captured_at_min,
+footprint_lat, footprint_lon, reading, confidence, data_size_mb, simulated: true, persisted }`.
+
+- **Without `mission_id`** (as in Sprint 3) it is a preview: `persisted` is false,
+  `observation_id` is null, nothing is stored and no battery or storage is charged. It refuses an
+  offline satellite, a battery at or below `MIN_BATTERY_PCT`, full storage, and a hotspot outside
+  the footprint (409), and an unknown satellite or hotspot (404).
+- **With `mission_id`** it stores the capture and charges the satellite, in one transaction and
+  under a lock on the satellite row. `persisted` is true and `observation_id` is the stored row.
+  The mission must exist (404) and be `executing` (409 `mission_not_executing`). The capture is
+  refused (409) for the reasons above (`satellite_cannot_capture`, `hotspot_not_in_footprint`),
+  and also with `capture_cooldown` if the same satellite captured the same hotspot less than
+  `CAPTURE_COOLDOWN_MIN` minutes before or after `at_min`, in any mission. A refused capture
+  stores and charges nothing.
+- **Resources.** The stored battery and storage are the levels left by the satellite's previous
+  capture. The satellite recharges between captures, not before its first: at `at_min` its battery
+  is the stored value plus `RECHARGE_PCT_PER_MIN` times the minutes since its latest capture at or
+  before `at_min`, capped at 100. That level must be above `MIN_BATTERY_PCT` and storage below 100
+  for the capture; then the battery is charged `CAPTURE_BATTERY_COST_PCT` and the storage
+  `CAPTURE_STORAGE_COST_PCT` and both are saved.
+- **Idempotent.** A repeat of a stored capture (same mission, satellite, hotspot and `at_min`)
+  returns the stored row, creates no second one and charges nothing, even if the satellite could
+  not capture any more or the mission has ended. This is what makes a re-run after a crash safe.
+
+The reading is deterministic: the same satellite, hotspot and `at_min` always give the same
+values, derived from a hash, in the per-sensor shapes of section 4. `data_size_mb` is 120 optical,
+250 radar, 40 thermal, 20 weather. See `backend/app/simulation/observation.py` and
+`backend/app/services/observations.py`.
 
 ## 7. MCP server: `satellite-ops`
 
@@ -395,7 +437,7 @@ the same port returns `{ "status": "ok" }` as a liveness check.
 | `get_satellite_status` | `satellite_id: int` | One satellite with orbit, footprint and current position |
 | `get_hotspots` | `region_bbox` | `{ retrieved_at, hotspots }`, each with `source`, `confidence`, `simulated` (calls `GET /hotspots`) |
 | `find_passes` | `region_bbox`, `window_min?` | `[{ satellite_id, hotspot_id, sensor_type, start_min, end_min, min_distance_deg }]` |
-| `simulate_observation` | `satellite_id`, `hotspot_id`, `at_min`, `mission_id?` | A preview observation with `persisted: false` (Sprint 3) |
+| `simulate_observation` | `satellite_id`, `hotspot_id`, `at_min`, `mission_id?` | An observation: stored and charged (`persisted: true`, with `observation_id`) when `mission_id` is the ID of an executing mission, a preview (`persisted: false`) without one |
 
 Every tool has a typed input and a typed output, published as JSON schemas. Results carry
 `simulated` or `source` as the backend returned them. A backend failure is an MCP tool error

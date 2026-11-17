@@ -181,12 +181,10 @@ class TestSafetyNode:
 
 
 class TestStubsRemain:
-    def test_execute_and_report_are_still_the_stubs(self) -> None:
+    def test_the_report_is_still_the_stub(self) -> None:
         nodes = build_nodes(FakeProvider(), tools().source)
-        stubs = GraphNodes()
 
-        assert nodes.execute is stubs.execute
-        assert nodes.commander_report is stubs.commander_report
+        assert nodes.commander_report is GraphNodes().commander_report
 
 
 class TestAgentsReachTheWorldOnlyThroughMcp:

@@ -27,6 +27,11 @@ from app.orchestration.graph import (
 from app.orchestration.state import Decision, MissionState
 from app.schemas.mission import MissionStatus
 from app.services.mission_states import is_terminal, transition
+from app.services.satellite_tasking import (
+    planned_satellite_ids,
+    release_satellites,
+    task_satellites,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +85,9 @@ class MissionRunner:
             target = MissionStatus.EXECUTING if approved else MissionStatus.REJECTED
             mission.status = transition(mission.status, target)
             mission.decision_note = note
+            if approved:
+                # The satellites of the plan are busy until the mission ends.
+                await task_satellites(session, planned_satellite_ids(mission.plan))
             await session.commit()
         command: Command[Decision] = Command(resume=Decision(approved=approved, note=note))
         self._spawn(mission_id, self._run(mission_id, command))
@@ -236,6 +244,8 @@ class MissionRunner:
                 mission.status = transition(mission.status, status)
             for name, value in columns.items():
                 setattr(mission, name, value)
+            if status is MissionStatus.COMPLETED:
+                await release_satellites(session, mission.id, planned_satellite_ids(mission.plan))
             await session.commit()
 
     async def _fail(self, mission_id: int, exc: Exception) -> None:
@@ -255,8 +265,13 @@ class MissionRunner:
                         message,
                     )
                     return
+                was_executing = mission.status is MissionStatus.EXECUTING
                 mission.status = transition(mission.status, MissionStatus.FAILED)
                 mission.error = message
+                if was_executing:
+                    await release_satellites(
+                        session, mission.id, planned_satellite_ids(mission.plan)
+                    )
                 await session.commit()
         except Exception:  # noqa: BLE001 - nothing more can be done if the database is gone
             logger.exception("mission %s: could not record the failure", mission_id)
