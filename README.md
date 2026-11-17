@@ -7,7 +7,7 @@ simulated satellites to detect and monitor wildfires, under human supervision.
 > telemetry and observations are simulated. It does not control real spacecraft.
 
 ## Status
-Phase 1 is in progress: sprint 3 of 6 is complete. Scope and sprint goals are in
+Phase 1 is in progress: sprint 4 of 6 is complete. Scope and sprint goals are in
 `docs/plan.md`; current work is in the [issues](../../issues).
 
 | Sprint | Goal | Status |
@@ -15,7 +15,7 @@ Phase 1 is in progress: sprint 3 of 6 is complete. Scope and sprint goals are in
 | 1 — Foundation and fleet simulation | The stack runs and the fleet is simulated | Done |
 | 2 — Globe and fleet view | Satellites orbit a 3D globe | Done |
 | 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Done |
-| 4 — Mission, agents and approval | Agents plan a mission and wait for approval | In progress |
+| 4 — Mission, agents and approval | Agents plan a mission and wait for approval | Done |
 | 5 — Execution and capture view | Approved missions execute; captures are shown live | Planned |
 | 6 — Report, audit and demo | Mission report, audit trail and demo | Planned |
 
@@ -31,10 +31,11 @@ Phase 1 is in progress: sprint 3 of 6 is complete. Scope and sprint goals are in
 - **Hotspots:** the globe draws fires as 6 px outlined squares in `signal-fire`, from eight watched fire-prone regions (northern California, Amazon basin, Portugal, central Africa, Siberia, south-east Australia, Kalimantan, Alberta), refreshed every 60 seconds. Click one to see its position, brightness (K), confidence, detection time and source in the inspector: "NASA FIRMS" for real data, "Simulated" for the synthetic fallback. A count line on the globe reads "4 assets · N hotspots", with dashes if the backend is down. Choosing a hotspot clears the selected satellite, and the reverse.
 - **Sim clock:** the top bar shows `SIM yyyy-mm-dd hh:mm:ssZ` with play and pause (or the space bar), speeds 1×, 60×, 300× and 1200×, and a Live control. Live follows the backend clock from one `GET /sim/clock` reading, with no polling; choosing a speed or pausing switches to a local clock. With reduced motion set in the operating system, the view starts paused.
 - **Fleet panel:** beside the globe, a list of the four satellites with status, battery and storage, and an inspector for the selected one. The top bar shows "Link nominal" or "Link down". Data comes from `GET /fleet`, refreshed every 5 seconds, and is labelled Simulated.
-- **Mission workflow (backend only for now):** a LangGraph graph with an approval pause, checkpointed in PostgreSQL. The Commander turns an objective into the sensors it needs, and the Planner reads the fleet, hotspots and passes through MCP tools and chooses observations from a numbered list of candidate passes. Every plan passes a deterministic safety check before an operator sees it; if the model's reply is bad twice, a rule-based planner takes over and the plan says so. A mission runs to `awaiting_approval` and waits; approving continues the run, rejecting ends it, and a restart loses nothing. Execution and the report are still stubs, and there is no page yet (E4.6). `uv run python -m scripts.planner_eval` plans 10 objectives with the local model (needs Ollama).
+- **Missions page:** the Missions module in the icon rail (`/missions`). Write an objective, choose one of the eight watched regions and a priority, and create the mission; the form blocks an empty objective and says so beside the field. The page follows the mission while the agents plan it (refreshed every 2 seconds), then shows the plan as a table (asset callsign, target, pass start as sim time, reason) with a "Generated" tag when the model chose it or "Rule-based" when the fallback planner did, and the safety result with each issue in plain words. "Approve plan" is the one white button and is disabled when the safety check failed; "Reject" asks for confirmation and an optional note. A failed mission shows its reason. On the globe the mission region is outlined in blue and the planned targets are bracketed. Screenshots in `docs/screenshots/e4-6-mission-control/`.
+- **Mission workflow:** a LangGraph graph with an approval pause, checkpointed in PostgreSQL. The Commander turns an objective into the sensors it needs, and the Planner reads the fleet, hotspots and passes through MCP tools and chooses observations from a numbered list of candidate passes. Every plan passes a deterministic safety check before an operator sees it; if the model reply is bad twice, a rule-based planner takes over and the plan says so. A mission runs to `awaiting_approval` and waits; approving continues the run, rejecting ends it, and a restart loses nothing. Execution and the report are still stubs (Sprint 5). `uv run python -m scripts.planner_eval` plans 10 objectives with the local model (needs Ollama).
 - **CI:** lint, type checks, tests and a production build on every push.
 
-Not built yet: the agents, the mission API and page, and captures.
+Not built yet: execution of approved missions, captures and the mission report.
 
 ## Stack
 Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,

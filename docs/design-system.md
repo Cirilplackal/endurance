@@ -95,8 +95,10 @@ Radix Primitives (unstyled) supply behaviour for dialog, select, tooltip and toa
 | `Meter` | 2 px bar, white fill on `line`. Turns `signal-warn` from 10% to 30%, `signal-alert` below 10% (battery only). |
 | `MissionTimeline` | Mono timestamps, one line per event. |
 | `Panel` | `panel` background, 1 px `line` border, 11 px label as header. |
-| `ProvenanceTag` | 11 px text in a 1 px box, 2 px radius. Grey for `Simulated` and `Generated`; white with the source name for real data. |
+| `ProvenanceTag` | 11 px text in a 1 px box, 2 px radius. Grey for `Simulated`, `Generated` (a plan the model chose) and `Rule-based` (a plan the fallback planner made); white with the source name for real data. |
+| `Dialog` | Radix Dialog on `overlay`, 6 px radius, over a `canvas` scrim at 80%. Closing returns focus to the control that opened it. Used to confirm a rejection. |
 | `SimClock` | Mono `SIM hh:mm:ssZ`, play, pause, speed. |
+| `Select` | Radix Select, styled: 28 px trigger on `raised` with a `line-strong` border, menu on `overlay`. Keyboard only works; focus shows the `signal-select` ring. |
 | `StatusMark` | 6 px square in a signal colour plus plain text. |
 
 ## Globe
@@ -162,4 +164,4 @@ body {
 }
 ```
 
-There is no light theme in Phase 1.
+There is no light theme in Phase 1; `:root` sets `color-scheme: dark` so scrollbars follow it.
