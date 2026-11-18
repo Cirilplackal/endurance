@@ -1,8 +1,11 @@
-// MissionsWorkspace: the Missions page. Form and list on the left, the globe and the open mission beside them.
+// MissionsWorkspace: the Missions page. Form and list on the left, the globe and the open mission in
+// the middle, and the selected capture on the right.
 "use client";
 
 import { useCallback, useEffect } from "react";
 
+import { CaptureInspector, NoCaptureSelected } from "@/components/captures/capture-inspector";
+import { CaptureTable } from "@/components/captures/capture-table";
 import { GlobeView } from "@/components/globe/globe-view";
 import { formatLatLon } from "@/lib/globe-entities";
 import { canApprove } from "@/lib/missions";
@@ -16,6 +19,7 @@ import { ApprovalBar } from "./approval-bar";
 import { MissionDetail } from "./mission-detail";
 import { MissionForm } from "./mission-form";
 import { MissionList } from "./mission-list";
+import { MissionTimeline } from "./mission-timeline";
 
 /** The Missions module: create a mission, follow it, read its plan and approve or reject it. */
 export function MissionsWorkspace() {
@@ -31,6 +35,10 @@ export function MissionsWorkspace() {
   const create = useMissionStore((state) => state.create);
   const decide = useMissionStore((state) => state.decide);
   const mission = useMissionStore(selectOpenMission);
+  const captures = useMissionStore((state) => (state.openId === null ? undefined : state.observations[state.openId]));
+  const events = useMissionStore((state) => (state.openId === null ? undefined : state.events[state.openId]));
+  const selectedCaptureId = useMissionStore((state) => state.selectedCaptureId);
+  const selectCapture = useMissionStore((state) => state.selectCapture);
   const satellites = useFleetStore((state) => state.fleet?.satellites);
   const hotspots = useHotspotStore((state) => state.hotspots);
 
@@ -50,10 +58,12 @@ export function MissionsWorkspace() {
     [hotspots],
   );
 
+  const selectedCapture = captures?.find((capture) => capture.id === selectedCaptureId);
+
   const awaiting = mission?.status === "awaiting_approval" && mission.plan !== null;
 
   return (
-    <div className="grid h-full grid-cols-[320px_1fr]">
+    <div className="grid h-full grid-cols-[320px_1fr_300px]">
       <aside aria-label="Missions" className="flex min-h-0 flex-col gap-3 overflow-auto border-r border-line bg-canvas p-3">
         <MissionForm onSubmit={create} busy={busy} error={actionError} />
         <MissionList missions={missions} openId={openId} error={error} onOpen={open} />
@@ -69,7 +79,17 @@ export function MissionsWorkspace() {
           className="h-[42%] shrink-0 overflow-auto border-t border-line bg-canvas"
         >
           {mission ? (
-            <MissionDetail mission={mission} asset={asset} target={target} />
+            <>
+              <MissionDetail mission={mission} asset={asset} target={target} />
+              <div className="flex flex-col gap-3 px-3 pb-3">
+                <CaptureTable
+                  captures={captures ?? []}
+                  selectedId={selectedCaptureId}
+                  onSelect={selectCapture}
+                />
+                <MissionTimeline events={events ?? []} />
+              </div>
+            </>
           ) : (
             <p className="p-3 text-ink-2">
               {openId === null
@@ -90,6 +110,14 @@ export function MissionsWorkspace() {
           />
         )}
       </div>
+
+      <aside aria-label="Inspector" className="min-h-0 overflow-auto border-l border-line bg-canvas p-3">
+        {selectedCapture ? (
+          <CaptureInspector capture={selectedCapture} onClear={() => selectCapture(null)} />
+        ) : (
+          <NoCaptureSelected />
+        )}
+      </aside>
     </div>
   );
 }

@@ -9,7 +9,10 @@ import {
   getMissions,
   getObservations,
 } from "@/lib/api";
+import { eventKey } from "@/lib/mission-events";
 import { replayPlan } from "@/lib/mission-entities";
+import { useFleetStore } from "@/stores/fleet";
+import { useHotspotStore } from "@/stores/hotspots";
 import { SPEED_OPTIONS, useSimClockStore } from "@/stores/sim-clock";
 import type { CreateMissionBody, Mission, MissionEvent, Observation } from "@/types/mission";
 
@@ -19,6 +22,10 @@ interface MissionState {
   openId: number | null;
   // The captures of each mission, in time order, by mission ID.
   observations: Record<number, Observation[]>;
+  // The events of each mission as they arrived, without repeats, by mission ID.
+  events: Record<number, MissionEvent[]>;
+  // The capture chosen in the table; its hotspot and satellite are selected on the globe.
+  selectedCaptureId: number | null;
   // The mission whose captures the display clock is replaying; null when no replay runs.
   replayId: number | null;
   // True while the open mission event stream is connected; polling pauses meanwhile.
@@ -36,6 +43,8 @@ interface MissionState {
   /** Sets the display clock to just before the open mission's first capture and plays on. */
   startReplay: () => void;
   stopReplay: () => void;
+  /** Selects a capture: its hotspot and satellite on the globe, and the clock at its time. */
+  selectCapture: (id: number | null) => void;
   applyEvent: (missionId: number, event: MissionEvent) => void;
   create: (body: CreateMissionBody) => Promise<boolean>;
   decide: (decision: "approve" | "reject", note?: string) => Promise<boolean>;
@@ -55,6 +64,9 @@ export function upsertObservation(captures: Observation[], capture: Observation)
   return [...rest, capture].sort((a, b) => a.captured_at_min - b.captured_at_min || a.id - b.id);
 }
 
+/** The most events kept for one mission; a mission produces tens, so this is only a guard. */
+const MAX_EVENTS = 500;
+
 // Whether a refresh of the open mission is running, and whether another was asked for meanwhile.
 let refreshing = false;
 let refreshQueued = false;
@@ -71,6 +83,8 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   missions: null,
   openId: null,
   observations: {},
+  events: {},
+  selectedCaptureId: null,
   replayId: null,
   streaming: false,
   busy: false,
@@ -92,6 +106,7 @@ export const useMissionStore = create<MissionState>((set, get) => ({
       openId: id,
       actionError: null,
       replayId: state.replayId === id ? state.replayId : null,
+      selectedCaptureId: state.openId === id ? state.selectedCaptureId : null,
     }));
   },
 
@@ -141,7 +156,33 @@ export const useMissionStore = create<MissionState>((set, get) => ({
     set({ replayId: null });
   },
 
+  selectCapture(id) {
+    const openId = get().openId;
+    const capture =
+      id === null || openId === null
+        ? undefined
+        : get().observations[openId]?.find((c) => c.id === id);
+    if (!capture || openId === null) {
+      set({ selectedCaptureId: null });
+      return;
+    }
+    // 1. Choosing a satellite clears the selected hotspot, so the satellite goes first and the
+    //    hotspot is set directly after it.
+    useFleetStore.getState().select(capture.satellite_id);
+    useHotspotStore.setState({ selectedHotspotId: capture.hotspot_id });
+    // 2. Stop the clock at the capture, so the footprint is under the satellite as it was.
+    useSimClockStore.getState().seek(capture.captured_at_min);
+    useSimClockStore.getState().pause();
+    set({ selectedCaptureId: capture.id, replayId: openId });
+  },
+
   applyEvent(missionId, event) {
+    set((state) => {
+      const known = state.events[missionId] ?? [];
+      const key = eventKey(event);
+      if (known.some((e) => eventKey(e) === key)) return state;
+      return { events: { ...state.events, [missionId]: [...known, event].slice(-MAX_EVENTS) } };
+    });
     if (event.type === "capture") {
       const capture = event.data.observation;
       set((state) => ({

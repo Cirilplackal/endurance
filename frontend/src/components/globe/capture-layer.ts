@@ -1,5 +1,6 @@
 // Capture flashes on the globe: when the display clock passes a capture of the open mission, a thin
-// line joins the satellite, where it was at that time, to the hotspot for half a second.
+// line joins the satellite, where it was at that time, to the hotspot for half a second. The
+// capture selected in the table keeps its line.
 import { CallbackProperty, Cartesian3, Color, Entity, type Viewer } from "cesium";
 
 import { capturesPassed } from "@/lib/mission-entities";
@@ -56,8 +57,11 @@ export function addCaptureLayer(viewer: Viewer, style: CaptureLayerStyle): () =>
         ],
         width: LINE_WIDTH_PX,
         material: colour,
+        // The selected capture keeps its line, so the table row and the globe show the same one.
         show: new CallbackProperty(
-          () => performance.now() < (shownUntil.get(capture.id) ?? 0),
+          () =>
+            useMissionStore.getState().selectedCaptureId === capture.id ||
+            performance.now() < (shownUntil.get(capture.id) ?? 0),
           false,
         ) as never,
       },
