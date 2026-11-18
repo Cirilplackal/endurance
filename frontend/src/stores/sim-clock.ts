@@ -47,6 +47,8 @@ interface SimClockState {
   pause: () => void;
   togglePlay: () => void;
   setSpeed: (speed: number) => void;
+  /** Leaves live mode and plays from `simMin` (minutes), at `speed` if given, else the current one. */
+  seek: (simMin: number, speed?: number) => void;
   goLive: () => Promise<void>;
 }
 
@@ -145,6 +147,16 @@ export function createSimClockStore(deps: SimClockDeps) {
       set({
         localBase: simMin === null ? null : { simMin, atMs: deps.now() },
         speed,
+        playing: true,
+        live: false,
+      });
+      get().tick();
+    },
+
+    seek(simMin, speed) {
+      set({
+        localBase: { simMin, atMs: deps.now() },
+        ...(speed === undefined ? {} : { speed }),
         playing: true,
         live: false,
       });

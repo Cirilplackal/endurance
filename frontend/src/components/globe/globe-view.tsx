@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { ProvenanceTag } from "@/components/ui/provenance-tag";
 
 import { GlobeStatusLine } from "./globe-status-line";
+import { ReplayControl } from "./replay-control";
 
 const GlobeScene = dynamic(() => import("./globe-scene"), { ssr: false });
 
@@ -18,6 +19,9 @@ export function GlobeView() {
       <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-3">
         <ProvenanceTag kind="simulated" />
         <GlobeStatusLine />
+      </div>
+      <div className="absolute top-3 right-3">
+        <ReplayControl />
       </div>
     </div>
   );

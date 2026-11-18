@@ -5,11 +5,13 @@ import { ApiError } from "@/lib/api";
 import { makeMission, makeObservation } from "@/lib/mission-factory";
 
 import {
+  replayClockMin,
   selectOpenMission,
   upsertMission,
   upsertObservation,
   useMissionStore,
 } from "./missions";
+import { useSimClockStore } from "./sim-clock";
 
 const api = vi.hoisted(() => ({
   getMissions: vi.fn(),
@@ -33,6 +35,7 @@ beforeEach(() => {
     missions: null,
     openId: null,
     observations: {},
+    replayId: null,
     streaming: false,
     busy: false,
     error: null,
@@ -285,5 +288,90 @@ describe("streaming", () => {
     useMissionStore.getState().setStreaming(true);
 
     expect(useMissionStore.getState().streaming).toBe(true);
+  });
+});
+
+describe("replay", () => {
+  const captures = [
+    makeObservation({ id: 1, captured_at_min: 1000 }),
+    makeObservation({ id: 2, captured_at_min: 1010 }),
+  ];
+
+  beforeEach(() => {
+    useSimClockStore.setState({
+      live: true,
+      playing: true,
+      speed: 60,
+      localBase: null,
+      liveAnchor: { simMin: 5, atMs: performance.now(), minPerS: 1 },
+    });
+    useMissionStore.setState({
+      missions: [makeMission({ id: 8 })],
+      openId: 8,
+      observations: { 8: captures },
+    });
+  });
+
+  it("sets the clock to just before the first capture and leaves live mode", () => {
+    useMissionStore.getState().startReplay();
+
+    const clock = useSimClockStore.getState();
+    expect(clock.live).toBe(false);
+    expect(clock.playing).toBe(true);
+    expect(clock.currentSimTimeMin()).toBeCloseTo(998, 1);
+    expect(useMissionStore.getState().replayId).toBe(8);
+  });
+
+  it("plays at a speed that fits the run", () => {
+    useMissionStore.getState().startReplay();
+
+    // 10 sim minutes play in 10 seconds at 60x.
+    expect(useSimClockStore.getState().speed).toBe(60);
+  });
+
+  it("does nothing without captures or without an open mission", () => {
+    useMissionStore.setState({ observations: { 8: [] } });
+    useMissionStore.getState().startReplay();
+    useMissionStore.setState({ openId: null });
+    useMissionStore.getState().startReplay();
+
+    expect(useMissionStore.getState().replayId).toBeNull();
+    expect(useSimClockStore.getState().live).toBe(true);
+  });
+
+  it("reports the replay time only while the open mission is being replayed", () => {
+    expect(replayClockMin()).toBeNull();
+
+    useMissionStore.getState().startReplay();
+    expect(replayClockMin()).toBeCloseTo(998, 1);
+
+    useMissionStore.setState({ openId: 9 });
+    expect(replayClockMin()).toBeNull();
+  });
+
+  it("ends when the operator goes back to live", () => {
+    useMissionStore.getState().startReplay();
+    useSimClockStore.setState({ live: true });
+
+    expect(useMissionStore.getState().replayId).toBeNull();
+    expect(replayClockMin()).toBeNull();
+  });
+
+  it("is kept while the mission stays open and dropped when another is opened", () => {
+    useMissionStore.getState().startReplay();
+
+    useMissionStore.getState().open(8);
+    expect(useMissionStore.getState().replayId).toBe(8);
+
+    useMissionStore.getState().open(9);
+    expect(useMissionStore.getState().replayId).toBeNull();
+  });
+
+  it("can be stopped", () => {
+    useMissionStore.getState().startReplay();
+
+    useMissionStore.getState().stopReplay();
+
+    expect(useMissionStore.getState().replayId).toBeNull();
   });
 });

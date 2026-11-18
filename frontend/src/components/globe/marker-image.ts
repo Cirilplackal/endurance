@@ -67,10 +67,10 @@ export function drawCornerBrackets(
 const SQUARE_PX = 6;
 
 /**
- * Draws a hotspot: a 6 px square outline (it is filled once observed, from Sprint 5).
- * With `selected`, the square sits inside corner brackets.
+ * Draws a hotspot: a 6 px square, outlined until observed and filled after. With `selected`, the
+ * square sits inside corner brackets.
  */
-export function createSquareImage(colour: string, selected: boolean): MarkerImage {
+export function createSquareImage(colour: string, selected: boolean, filled = false): MarkerImage {
   const density = Math.max(1, Math.ceil(window.devicePixelRatio || 1));
   const size = selected ? BRACKET_BOX_PX : SQUARE_PX + 2;
   const canvas = document.createElement("canvas");
@@ -83,6 +83,8 @@ export function createSquareImage(colour: string, selected: boolean): MarkerImag
   ctx.strokeStyle = colour;
   ctx.lineWidth = 1;
   // Inset by half a pixel so the one-pixel outline is crisp and stays inside the square.
+  ctx.fillStyle = colour;
+  if (filled) ctx.fillRect(offset, offset, SQUARE_PX, SQUARE_PX);
   ctx.strokeRect(offset + 0.5, offset + 0.5, SQUARE_PX - 1, SQUARE_PX - 1);
   if (selected) drawCornerBrackets(ctx, size, colour);
   return { canvas, scale: 1 / density };

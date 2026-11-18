@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.geospatial import firms, synthetic
 from app.geospatial.bbox import Bbox
-from app.models import Hotspot
+from app.models import Hotspot, Observation
 from app.schemas.hotspot import HotspotCreate, HotspotRead, HotspotSource
 
 logger = logging.getLogger(__name__)
@@ -97,8 +97,19 @@ class HotspotService:
         source: HotspotSource | None = None,
     ) -> list[HotspotRead]:
         """Return stored hotspots, strongest first; inside `bbox` and from `source` when given."""
-        query = select(Hotspot).order_by(
-            Hotspot.brightness_k.desc(), Hotspot.confidence.desc(), Hotspot.id
+        # The earliest capture of each hotspot, so the globe can show which fires were observed.
+        first_capture = (
+            select(
+                Observation.hotspot_id,
+                func.min(Observation.captured_at_min).label("observed_at_min"),
+            )
+            .group_by(Observation.hotspot_id)
+            .subquery()
+        )
+        query = (
+            select(Hotspot, first_capture.c.observed_at_min)
+            .outerjoin(first_capture, first_capture.c.hotspot_id == Hotspot.id)
+            .order_by(Hotspot.brightness_k.desc(), Hotspot.confidence.desc(), Hotspot.id)
         )
         if source is not None:
             query = query.where(Hotspot.source == source)
@@ -110,8 +121,11 @@ class HotspotService:
             else:
                 # The box crosses the antimeridian.
                 query = query.where(or_(Hotspot.lon >= west, Hotspot.lon <= east))
-        rows = (await session.execute(query.limit(limit))).scalars()
-        return [HotspotRead.model_validate(row) for row in rows]
+        rows = (await session.execute(query.limit(limit))).all()
+        return [
+            HotspotRead.model_validate(hotspot).model_copy(update={"observed_at_min": observed})
+            for hotspot, observed in rows
+        ]
 
     async def seed_if_empty(self, session: AsyncSession) -> int:
         """Store every synthetic incident if the table is empty; return the rows stored."""

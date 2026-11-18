@@ -12,9 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import Settings
 from app.main import create_app
-from app.models import Hotspot
+from app.models import Hotspot, Mission, Observation
 from app.schemas.hotspot import HotspotSource
+from app.schemas.mission import SensorType
 from app.services.hotspots import HotspotService
+from tests.factories import orion
 
 DATA_DIR = Settings(_env_file=None).data_dir
 NOW = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
@@ -265,3 +267,70 @@ async def test_list_can_be_limited_to_one_source(session: AsyncSession) -> None:
     assert len(synthetic) == 5
     assert len(firms) == 2
     assert len(both) == 7
+
+
+async def _capture(
+    session: AsyncSession, mission_id: int, satellite_id: int, hotspot_id: int, at_min: float
+) -> None:
+    session.add(
+        Observation(
+            mission_id=mission_id,
+            satellite_id=satellite_id,
+            sensor_type=SensorType.THERMAL,
+            hotspot_id=hotspot_id,
+            captured_at_min=at_min,
+            footprint_lat=0.0,
+            footprint_lon=0.0,
+            reading={"brightness_k": 340.0},
+            confidence=0.6,
+            data_size_mb=40.0,
+        )
+    )
+    await session.commit()
+
+
+class TestObservedAtMin:
+    async def _setup(self, session: AsyncSession) -> tuple[list[int], int, int]:
+        """Seed the incidents, a satellite and two missions; return hotspot IDs and mission IDs."""
+        service = _service(FakeFirms())
+        await service.seed_if_empty(session)
+        session.add(orion())
+        first = Mission(objective="x", region_bbox=[0, 0, 1, 1])
+        second = Mission(objective="y", region_bbox=[0, 0, 1, 1])
+        session.add_all([first, second])
+        await session.commit()
+        ids = [h.id for h in await service.list_hotspots(session, limit=3)]
+        return ids, first.id, second.id
+
+    async def test_a_hotspot_nobody_captured_has_none(self, session: AsyncSession) -> None:
+        await self._setup(session)
+
+        listed = await _service(FakeFirms()).list_hotspots(session)
+
+        assert {h.observed_at_min for h in listed} == {None}
+
+    async def test_a_captured_hotspot_reports_its_capture_time(self, session: AsyncSession) -> None:
+        ids, first, _ = await self._setup(session)
+        await _capture(session, first, 1, ids[0], 500.0)
+
+        listed = {h.id: h for h in await _service(FakeFirms()).list_hotspots(session)}
+
+        assert listed[ids[0]].observed_at_min == 500.0
+        assert listed[ids[1]].observed_at_min is None
+
+    async def test_it_is_the_earliest_capture_across_missions(self, session: AsyncSession) -> None:
+        ids, first, second = await self._setup(session)
+        await _capture(session, second, 1, ids[0], 900.0)
+        await _capture(session, first, 1, ids[0], 700.0)
+
+        listed = {h.id: h for h in await _service(FakeFirms()).list_hotspots(session)}
+
+        assert listed[ids[0]].observed_at_min == 700.0
+
+    async def test_the_limit_and_the_order_do_not_change(self, session: AsyncSession) -> None:
+        ids, first, _ = await self._setup(session)
+        await _capture(session, first, 1, ids[2], 500.0)
+
+        listed = await _service(FakeFirms()).list_hotspots(session, limit=3)
+
+        assert [h.id for h in listed] == ids

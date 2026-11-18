@@ -184,3 +184,15 @@ is not tied to the current work (tooling, environment, a library limit), it live
 - **Cause:** the container runs the app through `uv run`; the system `python` has no packages.
 - **Fix:** run scripts with `docker compose exec -T backend uv run --no-dev --no-sync python -`.
 - **Lesson:** in a `uv` project always run through `uv run`.
+
+### The in-app browser gave stale screenshots and slow animation (E5.3, 2026-11-18)
+- **Symptom:** screenshots showed the page as it was a few seconds earlier, clicks seemed to do nothing, the sim clock advanced only about once a second and a half-second animation could not be seen or timed.
+- **Cause:** the Browser pane was hidden, so Cesium ran as a background page (about one frame per second).
+- **Fix:** show the pane before judging anything visual, wait a moment after an action before the screenshot, and measure render cost by calling `scene.render()` in a loop in the page instead of counting frames. Behaviour that depends on frames, such as the half-second capture line, is covered by unit tests of the timing (`capturesPassed`).
+- **Lesson:** frame timing from a hidden pane means nothing; use per-render cost.
+
+### A Cesium polygon that changes every frame is expensive (E5.3, 2026-11-18)
+- **Symptom:** two footprints raised the render time of the scene from 14 ms to 46 ms.
+- **Cause:** an entity polygon with a `CallbackProperty` hierarchy rebuilds its mesh on the main thread every frame.
+- **Fix:** build the circle once with `EllipseGeometry` at latitude 0, longitude 0 and set the primitive `modelMatrix` each frame (`lib/footprint.ts: footprintRotation`). Cost fell to 1.3 ms.
+- **Lesson:** move a mesh with a matrix; rebuild it only when its shape changes. A polyline with a callback is cheap, a polygon is not.
