@@ -366,7 +366,9 @@ can follow the clock without polling: `sim_time_min + (now − response time) ×
 `GET /hotspots` returns `{ "retrieved_at": iso8601 | null, "hotspots": [...] }`, at most 200, strongest
 first (`brightness_k`, then `confidence`). Each hotspot has every `hotspots` column
 (`id`, `lat`, `lon`, `brightness_k`, `confidence`, `detected_at`, `source`, `retrieved_at`,
-`simulated`). With `bbox=west,south,east,north` (degrees, west may exceed east across the
+`simulated`) plus `observed_at_min`: the sim minute of the earliest stored capture of that hotspot
+from any mission, or null if it was never captured. The globe draws a hotspot filled once
+`observed_at_min` is set, and during a replay once the display clock reaches it. With `bbox=west,south,east,north` (degrees, west may exceed east across the
 antimeridian) the backend refreshes that region first: FIRMS if a key is set and the call works
 (at most once per region every 15 minutes), otherwise the synthetic incidents. It then returns
 only hotspots from the source it used, so real and synthetic fires are never mixed in one

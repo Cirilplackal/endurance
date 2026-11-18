@@ -9,6 +9,8 @@ import {
   getMissions,
   getObservations,
 } from "@/lib/api";
+import { replayPlan } from "@/lib/mission-entities";
+import { SPEED_OPTIONS, useSimClockStore } from "@/stores/sim-clock";
 import type { CreateMissionBody, Mission, MissionEvent, Observation } from "@/types/mission";
 
 interface MissionState {
@@ -17,6 +19,8 @@ interface MissionState {
   openId: number | null;
   // The captures of each mission, in time order, by mission ID.
   observations: Record<number, Observation[]>;
+  // The mission whose captures the display clock is replaying; null when no replay runs.
+  replayId: number | null;
   // True while the open mission event stream is connected; polling pauses meanwhile.
   streaming: boolean;
   // True while a create or a decision is on its way.
@@ -29,6 +33,9 @@ interface MissionState {
   open: (id: number | null) => void;
   refreshOpen: () => Promise<void>;
   setStreaming: (streaming: boolean) => void;
+  /** Sets the display clock to just before the open mission's first capture and plays on. */
+  startReplay: () => void;
+  stopReplay: () => void;
   applyEvent: (missionId: number, event: MissionEvent) => void;
   create: (body: CreateMissionBody) => Promise<boolean>;
   decide: (decision: "approve" | "reject", note?: string) => Promise<boolean>;
@@ -64,6 +71,7 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   missions: null,
   openId: null,
   observations: {},
+  replayId: null,
   streaming: false,
   busy: false,
   error: null,
@@ -79,7 +87,12 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   },
 
   open(id) {
-    set({ openId: id, actionError: null });
+    // A replay belongs to the mission it started on.
+    set((state) => ({
+      openId: id,
+      actionError: null,
+      replayId: state.replayId === id ? state.replayId : null,
+    }));
   },
 
   async refreshOpen() {
@@ -111,6 +124,21 @@ export const useMissionStore = create<MissionState>((set, get) => ({
 
   setStreaming(streaming) {
     set({ streaming });
+  },
+
+  startReplay() {
+    const id = get().openId;
+    if (id === null) return;
+    const plan = replayPlan(get().observations[id] ?? [], SPEED_OPTIONS);
+    if (!plan) return;
+    // The clock leaves live mode and plays from the start; the globe reads replayId to fill
+    // each hotspot as its capture time comes.
+    useSimClockStore.getState().seek(plan.startMin, plan.speed);
+    set({ replayId: id });
+  },
+
+  stopReplay() {
+    set({ replayId: null });
   },
 
   applyEvent(missionId, event) {
@@ -161,6 +189,24 @@ export const useMissionStore = create<MissionState>((set, get) => ({
     }
   },
 }));
+
+// Going live ends a replay, so pausing later does not bring its half-filled hotspots back.
+useSimClockStore.subscribe((clock) => {
+  if (clock.live && useMissionStore.getState().replayId !== null) {
+    useMissionStore.setState({ replayId: null });
+  }
+});
+
+/**
+ * The display sim time, in minutes, while the open mission is being replayed; null otherwise.
+ * Hotspots with a later first capture are still drawn outlined.
+ */
+export function replayClockMin(): number | null {
+  const { replayId, openId } = useMissionStore.getState();
+  if (replayId === null || replayId !== openId) return null;
+  const clock = useSimClockStore.getState();
+  return clock.live ? null : clock.currentSimTimeMin();
+}
 
 /** The open mission, or undefined if none is open or it is not loaded yet. */
 export function selectOpenMission(state: MissionState): Mission | undefined {

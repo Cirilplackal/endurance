@@ -16,6 +16,8 @@ export interface Hotspot {
   source: HotspotSource;
   retrieved_at: string;
   simulated: boolean;
+  // Sim minute of the earliest stored capture of this fire, from any mission; null if none.
+  observed_at_min: number | null;
 }
 
 /** Response of GET /hotspots. */

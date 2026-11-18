@@ -13,6 +13,7 @@ export function makeHotspot(overrides: Partial<Hotspot> = {}): Hotspot {
     source: "firms",
     retrieved_at: "2026-11-16T12:30:00Z",
     simulated: false,
+    observed_at_min: null,
     ...overrides,
   };
 }

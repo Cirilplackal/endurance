@@ -10,6 +10,8 @@ import { readGlobeColour, readMonoFont } from "@/lib/design-tokens";
 
 import { createLandImageryProvider } from "./land-imagery";
 import { landPolygons, type LandPolygon } from "./land-tile";
+import { addCaptureLayer } from "./capture-layer";
+import { addFootprintLayer } from "./footprint-layer";
 import { addHotspotLayer } from "./hotspot-layer";
 import { addLimbOutline } from "./limb-outline";
 import { addMissionLayer } from "./mission-layer";
@@ -105,7 +107,11 @@ export default function GlobeScene() {
       select: readGlobeColour("select"),
     });
     const removeMission = addMissionLayer(viewer, { select: readGlobeColour("select") });
+    const removeFootprints = addFootprintLayer(viewer, { select: readGlobeColour("select") });
+    const removeCaptures = addCaptureLayer(viewer, { select: readGlobeColour("select") });
     return () => {
+      removeCaptures();
+      removeFootprints();
       removeMission();
       removeHotspots();
       removeSatellites();

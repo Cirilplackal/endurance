@@ -39,3 +39,5 @@ class HotspotRead(HotspotCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    # Sim minute of the earliest stored capture of this hotspot, from any mission; null if none.
+    observed_at_min: float | None = None

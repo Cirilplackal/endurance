@@ -66,6 +66,7 @@ async def test_every_hotspot_carries_source_and_retrieved_at(client: httpx.Async
             "source",
             "retrieved_at",
             "simulated",
+            "observed_at_min",
         }
 
 

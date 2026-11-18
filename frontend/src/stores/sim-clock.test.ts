@@ -277,3 +277,48 @@ describe("readBackendClock", () => {
     ).rejects.toThrow("down");
   });
 });
+
+describe("seek", () => {
+  it("leaves live mode and plays on from the given time", async () => {
+    const { store, advance, time } = setup();
+    await store.getState().syncLive();
+
+    store.getState().seek(500);
+    advance(10);
+
+    expect(store.getState().live).toBe(false);
+    expect(store.getState().playing).toBe(true);
+    // The live speed was 1 minute per second, shown as a speed of 60.
+    expect(time()).toBe(510);
+  });
+
+  it("plays at the speed it is given", () => {
+    const { store, advance, time } = setup();
+
+    store.getState().seek(500, 300);
+    advance(10);
+
+    expect(time()).toBe(550);
+    expect(store.getState().speed).toBe(300);
+  });
+
+  it("starts playing even when the clock was paused", async () => {
+    const { store, advance, time } = setup();
+    await store.getState().syncLive();
+    store.getState().pause();
+
+    store.getState().seek(500);
+    advance(60);
+
+    expect(time()).toBe(560);
+  });
+
+  it("can go live again afterwards", async () => {
+    const { store } = setup();
+    store.getState().seek(500);
+
+    await store.getState().goLive();
+
+    expect(store.getState().live).toBe(true);
+  });
+});

@@ -12,8 +12,11 @@ import {
 } from "cesium";
 
 import { hotspotMarker, hotspotsKey } from "@/lib/hotspot-entities";
+import { firstCaptureByHotspot, isObserved, observedAtMin } from "@/lib/mission-entities";
 import { useHotspotStore } from "@/stores/hotspots";
+import { replayClockMin, useMissionStore } from "@/stores/missions";
 import type { Hotspot } from "@/types/hotspot";
+import type { Observation } from "@/types/mission";
 
 import { createSquareImage, type MarkerImage } from "./marker-image";
 
@@ -28,21 +31,45 @@ export interface HotspotLayerStyle {
 }
 
 /**
- * Adds a marker for every hotspot in the store and keeps them in step with it.
- * Returns a function that removes everything it added.
+ * Adds a marker for every hotspot in the store and keeps them in step with it. A hotspot that has
+ * been captured is drawn filled; during a replay it fills when the display clock reaches its
+ * first capture. Returns a function that removes everything it added.
  */
 export function addHotspotLayer(viewer: Viewer, style: HotspotLayerStyle): () => void {
   const { scene, entities } = viewer;
-  const normal = createSquareImage(style.fire, false);
-  const selected = createSquareImage(style.select, true);
+  const images = {
+    normal: createSquareImage(style.fire, false),
+    normalFilled: createSquareImage(style.fire, false, true),
+    selected: createSquareImage(style.select, true),
+    selectedFilled: createSquareImage(style.select, true, true),
+  };
 
   let shapeKey = "";
   let added: Entity[] = [];
+  // The latest hotspot rows by ID: entities outlive a refresh that only changes `observed_at_min`.
+  let current = new Map<number, Hotspot>();
+  // First capture of each hotspot by the open mission, and the replay time, set once per frame.
+  let openCaptures: readonly Observation[] | undefined;
+  let openFirst = new Map<number, number>();
+  let replayMin: number | null = null;
 
-  const imageFor = (hotspot: Hotspot): MarkerImage =>
-    hotspotMarker(hotspot, useHotspotStore.getState().selectedHotspotId).selected
-      ? selected
-      : normal;
+  const update = () => {
+    const { openId, observations } = useMissionStore.getState();
+    const captures = openId === null ? undefined : observations[openId];
+    if (captures !== openCaptures) {
+      openCaptures = captures;
+      openFirst = firstCaptureByHotspot(captures ?? []);
+    }
+    replayMin = replayClockMin();
+  };
+
+  const imageFor = (hotspot: Hotspot): MarkerImage => {
+    const row = current.get(hotspot.id) ?? hotspot;
+    const filled = isObserved(observedAtMin(row, openFirst), replayMin);
+    const picked = hotspotMarker(row, useHotspotStore.getState().selectedHotspotId).selected;
+    if (picked) return filled ? images.selectedFilled : images.selected;
+    return filled ? images.normalFilled : images.normal;
+  };
 
   const build = (hotspot: Hotspot): Entity => {
     const { latDeg, lonDeg } = hotspotMarker(hotspot, null);
@@ -61,6 +88,7 @@ export function addHotspotLayer(viewer: Viewer, style: HotspotLayerStyle): () =>
   /** Rebuilds the entities when a hotspot is added, removed or moved. */
   const sync = () => {
     const hotspots = useHotspotStore.getState().hotspots ?? [];
+    current = new Map(hotspots.map((h) => [h.id, h]));
     const key = hotspotsKey(hotspots);
     if (key === shapeKey) return;
     shapeKey = key;
@@ -69,8 +97,10 @@ export function addHotspotLayer(viewer: Viewer, style: HotspotLayerStyle): () =>
     for (const entity of added) entities.add(entity);
   };
 
+  update();
   sync();
   const unsubscribe = useHotspotStore.subscribe(sync);
+  const stopFrames = scene.preRender.addEventListener(update);
 
   // Clicking a hotspot selects it. Satellites are handled by their own layer.
   const handler = new ScreenSpaceEventHandler(scene.canvas);
@@ -87,6 +117,7 @@ export function addHotspotLayer(viewer: Viewer, style: HotspotLayerStyle): () =>
 
   return () => {
     handler.destroy();
+    stopFrames();
     unsubscribe();
     for (const entity of added) entities.remove(entity);
   };
