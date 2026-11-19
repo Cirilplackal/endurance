@@ -11,7 +11,10 @@ import {
   upsertObservation,
   useMissionStore,
 } from "./missions";
+import { useFleetStore } from "./fleet";
+import { useHotspotStore } from "./hotspots";
 import { useSimClockStore } from "./sim-clock";
+import type { MissionEvent } from "@/types/mission";
 
 const api = vi.hoisted(() => ({
   getMissions: vi.fn(),
@@ -35,6 +38,8 @@ beforeEach(() => {
     missions: null,
     openId: null,
     observations: {},
+    events: {},
+    selectedCaptureId: null,
     replayId: null,
     streaming: false,
     busy: false,
@@ -373,5 +378,118 @@ describe("replay", () => {
     useMissionStore.getState().stopReplay();
 
     expect(useMissionStore.getState().replayId).toBeNull();
+  });
+});
+
+describe("events", () => {
+  const at = "2026-11-17T12:00:00Z";
+  const status = (value: "planning" | "executing"): MissionEvent => ({
+    type: "status_changed",
+    at,
+    data: { status: value },
+  });
+
+  beforeEach(() => {
+    useMissionStore.setState({ events: {}, openId: 8, missions: [makeMission({ id: 8 })] });
+    api.getMission.mockResolvedValue(makeMission({ id: 8 }));
+  });
+
+  it("keeps every event of a mission in the order it arrived", () => {
+    useMissionStore.getState().applyEvent(8, status("planning"));
+    useMissionStore.getState().applyEvent(8, status("executing"));
+
+    expect(useMissionStore.getState().events[8].map((e) => e.type)).toEqual([
+      "status_changed",
+      "status_changed",
+    ]);
+  });
+
+  it("does not list an event twice when a reconnect sends it again", () => {
+    useMissionStore.getState().applyEvent(8, status("planning"));
+    useMissionStore.getState().applyEvent(8, status("planning"));
+    const capture = { type: "capture", at, data: { observation: makeObservation({ id: 5 }) } } as const;
+    useMissionStore.getState().applyEvent(8, capture);
+    useMissionStore.getState().applyEvent(8, capture);
+
+    expect(useMissionStore.getState().events[8]).toHaveLength(2);
+  });
+
+  it("keeps the events of each mission apart", () => {
+    useMissionStore.getState().applyEvent(8, status("planning"));
+    useMissionStore.getState().applyEvent(9, status("planning"));
+
+    expect(Object.keys(useMissionStore.getState().events)).toEqual(["8", "9"]);
+  });
+});
+
+describe("selectCapture", () => {
+  const capture = makeObservation({
+    id: 5,
+    mission_id: 8,
+    satellite_id: 3,
+    hotspot_id: 130102,
+    captured_at_min: 1000,
+  });
+
+  beforeEach(() => {
+    useSimClockStore.setState({
+      live: true,
+      playing: true,
+      speed: 60,
+      localBase: null,
+      liveAnchor: { simMin: 5, atMs: performance.now(), minPerS: 1 },
+    });
+    useFleetStore.setState({ selectedSatelliteId: null });
+    useHotspotStore.setState({ selectedHotspotId: null });
+    useMissionStore.setState({
+      missions: [makeMission({ id: 8 })],
+      openId: 8,
+      observations: { 8: [capture] },
+    });
+  });
+
+  it("selects the capture, and both its satellite and its hotspot on the globe", () => {
+    useMissionStore.getState().selectCapture(5);
+
+    expect(useMissionStore.getState().selectedCaptureId).toBe(5);
+    expect(useFleetStore.getState().selectedSatelliteId).toBe(3);
+    expect(useHotspotStore.getState().selectedHotspotId).toBe(130102);
+  });
+
+  it("moves the clock to the capture time and stops it there", () => {
+    useMissionStore.getState().selectCapture(5);
+
+    const clock = useSimClockStore.getState();
+    expect(clock.live).toBe(false);
+    expect(clock.playing).toBe(false);
+    expect(clock.currentSimTimeMin()).toBeCloseTo(1000, 3);
+    expect(useMissionStore.getState().replayId).toBe(8);
+  });
+
+  it("clears the selection for an unknown capture or null", () => {
+    useMissionStore.getState().selectCapture(5);
+
+    useMissionStore.getState().selectCapture(99);
+    expect(useMissionStore.getState().selectedCaptureId).toBeNull();
+
+    useMissionStore.getState().selectCapture(5);
+    useMissionStore.getState().selectCapture(null);
+    expect(useMissionStore.getState().selectedCaptureId).toBeNull();
+  });
+
+  it("is dropped when another mission is opened", () => {
+    useMissionStore.getState().selectCapture(5);
+
+    useMissionStore.getState().open(9);
+
+    expect(useMissionStore.getState().selectedCaptureId).toBeNull();
+  });
+
+  it("is kept when the same mission is opened again", () => {
+    useMissionStore.getState().selectCapture(5);
+
+    useMissionStore.getState().open(8);
+
+    expect(useMissionStore.getState().selectedCaptureId).toBe(5);
   });
 });

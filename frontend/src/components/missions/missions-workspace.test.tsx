@@ -1,10 +1,10 @@
 // Component tests for the Missions page: create, watch, and approve or reject, with the API replaced.
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeFleet } from "@/lib/fleet-factory";
-import { FAILED_SAFETY, makeMission } from "@/lib/mission-factory";
+import { FAILED_SAFETY, makeMission, makeObservation } from "@/lib/mission-factory";
 import { useFleetStore } from "@/stores/fleet";
 import { useHotspotStore } from "@/stores/hotspots";
 import { useMissionStore } from "@/stores/missions";
@@ -165,5 +165,92 @@ describe("MissionsWorkspace", () => {
     unmount();
 
     expect(useMissionStore.getState().openId).toBeNull();
+  });
+});
+
+describe("MissionsWorkspace captures and timeline", () => {
+  const completed = () => makeMission({ id: 8, status: "completed" });
+  /** A cell of the capture table; the plan table repeats some of the same text. */
+  const captureCell = async (text: string) =>
+    within(await screen.findByRole("table", { name: "Captures" })).getByText(text);
+
+  beforeEach(() => {
+    useMissionStore.setState({ observations: {}, events: {}, selectedCaptureId: null, replayId: null });
+    useFleetStore.setState({ selectedSatelliteId: null });
+    useHotspotStore.setState({ selectedHotspotId: null });
+  });
+
+  it("shows one line of text in place of the capture table before execution", async () => {
+    openMission(makeMission({ id: 8, status: "awaiting_approval" }));
+    render(<MissionsWorkspace />);
+
+    expect(await screen.findByText(/No captures yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Captures" })).not.toBeInTheDocument();
+  });
+
+  it("lists the captures of the open mission, and a new one as it arrives", async () => {
+    openMission(completed());
+    api.getObservations.mockResolvedValue({ observations: [makeObservation({ id: 1, captured_at_min: 10 })] });
+    useMissionStore.setState({ observations: { 8: [makeObservation({ id: 1, captured_at_min: 10 })] } });
+    render(<MissionsWorkspace />);
+    const captureRows = () => within(screen.getByRole("table", { name: "Captures" })).getAllByRole("row");
+    await screen.findByRole("table", { name: "Captures" });
+    expect(captureRows()).toHaveLength(2);
+
+    act(() =>
+      useMissionStore.getState().applyEvent(8, {
+        type: "capture",
+        at: "2026-11-17T12:00:00Z",
+        data: { observation: makeObservation({ id: 2, callsign: "ORN-01", captured_at_min: 20 }) },
+      }),
+    );
+
+    expect(screen.getByRole("table", { name: "Captures" })).toHaveTextContent("ORN-01");
+    expect(captureRows()).toHaveLength(3);
+  });
+
+  it("shows the timeline of the open mission", async () => {
+    openMission(completed());
+    render(<MissionsWorkspace />);
+    await screen.findByText(/No events yet/);
+
+    act(() =>
+      useMissionStore.getState().applyEvent(8, {
+        type: "status_changed",
+        at: "2026-11-17T12:00:05Z",
+        data: { status: "executing", previous: "awaiting_approval" },
+      }),
+    );
+
+    expect(screen.getByText("Status Awaiting approval → Executing")).toBeInTheDocument();
+    expect(screen.getByText("12:00:05Z")).toBeInTheDocument();
+  });
+
+  it("shows the selected capture in the inspector and selects its asset and hotspot", async () => {
+    openMission(completed());
+    const capture = makeObservation({ id: 1, satellite_id: 3, hotspot_id: 130102, callsign: "PGS-03" });
+    api.getObservations.mockResolvedValue({ observations: [capture] });
+    useMissionStore.setState({ observations: { 8: [capture] } });
+    render(<MissionsWorkspace />);
+    expect(screen.getByText("Select a capture to see its detail.")).toBeInTheDocument();
+
+    await userEvent.click(await captureCell("Hotspot 130102"));
+
+    expect(screen.getByText("Capture 1 · PGS-03")).toBeInTheDocument();
+    expect(useFleetStore.getState().selectedSatelliteId).toBe(3);
+    expect(useHotspotStore.getState().selectedHotspotId).toBe(130102);
+  });
+
+  it("clears the inspector when the selection is cleared", async () => {
+    openMission(completed());
+    const capture = makeObservation({ id: 1 });
+    api.getObservations.mockResolvedValue({ observations: [capture] });
+    useMissionStore.setState({ observations: { 8: [capture] } });
+    render(<MissionsWorkspace />);
+    await userEvent.click(await captureCell("Hotspot 130102"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+
+    expect(screen.getByText("Select a capture to see its detail.")).toBeInTheDocument();
   });
 });
