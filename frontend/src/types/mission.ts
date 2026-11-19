@@ -60,6 +60,76 @@ export interface SafetyReport {
   issues: SafetyIssue[];
 }
 
+/** Where a figure comes from: an external source, the simulation, or a language model. */
+export type Provenance = "real" | "simulated" | "generated";
+
+/** One planned hotspot with how sure the mission is that it is burning. */
+export interface TargetFact {
+  hotspot_id: number;
+  lat: number;
+  lon: number;
+  source: "firms" | "synthetic";
+  // UTC, ISO 8601.
+  retrieved_at: string;
+  // 0 to 1.
+  detection_confidence: number;
+  captures: number;
+  sensors: SensorType[];
+  // 0 to 1: detection and capture confidences combined.
+  confidence: number;
+  provenance: Provenance;
+  confidence_provenance: Provenance;
+}
+
+/** One satellite the plan used. */
+export interface SatelliteFact {
+  satellite_id: number;
+  callsign: string;
+  sensor_type: SensorType;
+  captures: number;
+  skipped: number;
+  provenance: Provenance;
+}
+
+/** One planned capture that was not stored, and why. */
+export interface SkippedFact {
+  satellite_id: number;
+  callsign: string;
+  hotspot_id: number;
+  // Sim minutes since the sim epoch.
+  start_min: number;
+  reason: string;
+  provenance: Provenance;
+}
+
+/** Every figure of the report, built without a model. */
+export interface ReportFacts {
+  planned: number;
+  captured: number;
+  skipped_count: number;
+  targets: TargetFact[];
+  satellites: SatelliteFact[];
+  skipped: SkippedFact[];
+}
+
+/** The words of the report: written by the model, or by a template if the model failed. */
+export interface ReportNarrative {
+  summary: string;
+  follow_ups: string[];
+  source: "llm" | "template";
+  model: string | null;
+  fallback_reason: string | null;
+}
+
+/** The stored report. Reports from before E6.1 have only the first three fields. */
+export interface MissionReport {
+  summary?: string;
+  observations?: number;
+  skipped?: number | unknown[];
+  facts?: ReportFacts;
+  narrative?: ReportNarrative;
+}
+
 /** A mission as returned by the API. */
 export interface Mission {
   id: number;
@@ -70,7 +140,8 @@ export interface Mission {
   spec: MissionSpec | null;
   plan: MissionPlan | null;
   safety: SafetyReport | null;
-  report: { summary?: string; observations?: number } | null;
+  // Missions reported before E6.1 have only `summary`, `observations` and `skipped`.
+  report: MissionReport | null;
   decision_note: string | null;
   // Why the mission failed; null unless its status is `failed`.
   error: string | null;

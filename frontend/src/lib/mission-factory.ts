@@ -1,5 +1,12 @@
 // Test factory for missions: a mission waiting for approval by default, with any field overridable.
-import type { Assignment, Mission, MissionPlan, Observation, SafetyReport } from "@/types/mission";
+import type {
+  Assignment,
+  Mission,
+  MissionPlan,
+  MissionReport,
+  Observation,
+  SafetyReport,
+} from "@/types/mission";
 
 /** Builds one assignment; `overrides` replace any field. */
 export function makeAssignment(overrides: Partial<Assignment> = {}): Assignment {
@@ -82,6 +89,70 @@ export function makeObservation(overrides: Partial<Observation> = {}): Observati
     data_size_mb: 40,
     simulated: true,
     created_at: "2026-11-17T16:12:00Z",
+    ...overrides,
+  };
+}
+
+/** Builds a stored report: two targets (one real, one simulated), two satellites, one skip. */
+export function makeReport(overrides: Partial<MissionReport> = {}): MissionReport {
+  return {
+    summary: "The strongest fire was observed twice. The data is simulated.",
+    observations: 2,
+    skipped: 1,
+    facts: {
+      planned: 3,
+      captured: 2,
+      skipped_count: 1,
+      targets: [
+        {
+          hotspot_id: 11137,
+          lat: 42.4,
+          lon: -121.75,
+          source: "synthetic",
+          retrieved_at: "2026-11-17T17:00:00Z",
+          detection_confidence: 0.55,
+          captures: 2,
+          sensors: ["thermal", "optical"],
+          confidence: 0.724,
+          provenance: "simulated",
+          confidence_provenance: "simulated",
+        },
+        {
+          hotspot_id: 130509,
+          lat: -36.5,
+          lon: 147.25,
+          source: "firms",
+          retrieved_at: "2026-11-17T17:00:00Z",
+          detection_confidence: 0.15,
+          captures: 0,
+          sensors: [],
+          confidence: 0.15,
+          provenance: "real",
+          confidence_provenance: "real",
+        },
+      ],
+      satellites: [
+        { satellite_id: 3, callsign: "PGS-03", sensor_type: "thermal", captures: 2, skipped: 0, provenance: "simulated" },
+        { satellite_id: 1, callsign: "ORN-01", sensor_type: "optical", captures: 0, skipped: 1, provenance: "simulated" },
+      ],
+      skipped: [
+        {
+          satellite_id: 1,
+          callsign: "ORN-01",
+          hotspot_id: 130509,
+          start_min: 27712153,
+          reason: "ORN-01 battery is below the limit.",
+          provenance: "simulated",
+        },
+      ],
+    },
+    narrative: {
+      summary: "The strongest fire was observed twice. The data is simulated.",
+      follow_ups: ["Observe hotspot 130509 again."],
+      source: "llm",
+      model: "ollama:qwen3:4b",
+      fallback_reason: null,
+    },
     ...overrides,
   };
 }

@@ -9,6 +9,7 @@ import { StatusMark } from "@/components/ui/status-mark";
 import { formatBbox, formatCreated, MISSION_STATUS, plannerKind, PRIORITY_LABEL } from "@/lib/missions";
 import type { Mission } from "@/types/mission";
 
+import { MissionReportView } from "./mission-report";
 import { PlanTable } from "./plan-table";
 import { SafetyResult } from "./safety-result";
 
@@ -56,8 +57,15 @@ export function MissionDetail({
           {mission.spec ? mission.spec.required_capabilities.join(", ") : "Not chosen yet"}
         </Fact>
         {mission.decision_note && <Fact label="Decision note">{mission.decision_note}</Fact>}
-        {mission.report?.summary && <Fact label="Report">{mission.report.summary}</Fact>}
+        {/* A report with facts has its own panel below; older reports are one line. */}
+        {mission.report?.summary && !mission.report.facts && (
+          <Fact label="Report">{mission.report.summary}</Fact>
+        )}
       </dl>
+
+      {mission.report?.facts && (
+        <MissionReportView facts={mission.report.facts} narrative={mission.report.narrative} />
+      )}
 
       {plan ? (
         <Panel label="Plan" action={<ProvenanceTag kind={plannerKind(plan.planner)} />}>
