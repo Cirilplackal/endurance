@@ -19,12 +19,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.agents.nodes import build_nodes
 from app.agents.report import combine_confidence
 from app.core.missions import get_mission_runner
+from app.mcp.client import CallRecord
 from app.models import Mission, Observation, Satellite
 from app.orchestration.checkpointer import MissionCheckpointer
 from app.orchestration.state import MissionState
 from app.schemas.mission import MissionPlan, MissionStatus
 from app.schemas.satellite import SatelliteStatus
-from app.services.mission_events import follow
+from app.services.audit import AuditLog
+from app.services.mission_events import MissionEvents, follow
 from app.services.mission_report import load_report_records
 from app.services.mission_runner import MissionRunner
 from tests.factories import FakeProvider
@@ -61,6 +63,8 @@ class Chain:
         self.sessions = sessions
         # Satellite statuses seen at the moment execute started.
         self.statuses_during_execute: dict[int, SatelliteStatus] = {}
+        # Every MCP call the agents made, as the client reported it.
+        self.mcp_calls: list[CallRecord] = []
 
     async def statuses(self) -> dict[int, SatelliteStatus]:
         async with self.sessions() as session:
@@ -70,14 +74,28 @@ class Chain:
 
 @asynccontextmanager
 async def open_chain(
-    app: FastAPI, database_url: str, report_reply: str | None = REPORT_REPLY
+    app: FastAPI,
+    database_url: str,
+    report_reply: str | None = REPORT_REPLY,
+    audit: AuditLog | None = None,
 ) -> AsyncIterator[Chain]:
     """The chain for one test. Not a fixture: the MCP session must open and close in one task.
 
     Without a `report_reply` the fake model has nothing left to say when the report is written,
     which the report treats as a model that cannot be used.
     """
-    async with connected(app) as mcp_client:
+    calls: list[CallRecord] = []
+    if audit is not None:
+        # A log of the test's own, for a test that needs it to fail.
+        app.state.audit_log = audit
+        app.state.mission_events = MissionEvents(audit)
+
+    def record(call: CallRecord) -> None:
+        """Count every MCP call, then record it as the app does."""
+        calls.append(call)
+        app.state.mission_events.record_tool_call(call)
+
+    async with connected(app, record) as mcp_client:
         engine = create_async_engine(database_url)
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         replies = [ALL_SENSORS, PICKS, *([report_reply] if report_reply else [])]
@@ -87,6 +105,7 @@ async def open_chain(
             partial(load_report_records, sessions),
         )
         watched = Chain(sessions, nodes)
+        watched.mcp_calls = calls
         real_execute = nodes.execute
 
         async def watching_execute(state: MissionState) -> dict[str, Any]:
@@ -96,7 +115,11 @@ async def open_chain(
         # Patched before the runner compiles its graph, which is when it takes the nodes.
         object.__setattr__(nodes, "execute", watching_execute)
         runner = MissionRunner(
-            sessions, MissionCheckpointer(database_url), nodes, app.state.mission_events
+            sessions,
+            MissionCheckpointer(database_url),
+            nodes,
+            app.state.mission_events,
+            app.state.audit_log,
         )
         watched.runner = runner
         await runner.prepare()
@@ -503,3 +526,234 @@ class TestReport:
             assert final["report"]["summary"].startswith(
                 "3 of 3 planned captures stored; 0 skipped."
             )
+
+
+async def audit_of(client: httpx.AsyncClient, mission_id: int) -> list[dict[str, Any]]:
+    response = await client.get(f"/missions/{mission_id}/audit")
+    assert response.status_code == 200
+    events: list[dict[str, Any]] = response.json()["events"]
+    return events
+
+
+def kinds_of(events: list[dict[str, Any]]) -> set[str]:
+    return {e["kind"] for e in events}
+
+
+class TestAuditTrail:
+    async def test_a_completed_mission_has_an_event_of_each_of_the_four_kinds(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            final = await approve(client, chain, mission["id"])
+
+            events = await audit_of(client, mission["id"])
+
+            assert final["status"] == "completed", final
+            assert {"agent_step", "tool_call", "human_decision", "state_change"} <= kinds_of(events)
+            assert "error" not in kinds_of(events)
+
+    async def test_the_number_of_tool_call_events_equals_the_mcp_calls_made_for_the_mission(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            await approve(client, chain, mission["id"])
+
+            events = await audit_of(client, mission["id"])
+
+            calls = [e for e in events if e["kind"] == "tool_call"]
+            assert len(calls) == len(chain.mcp_calls) > 3
+            assert sorted(e["actor"] for e in calls) == sorted(c.tool for c in chain.mcp_calls)
+            assert {e["payload"]["outcome"] for e in calls} == {"ok"}
+            # Three planning calls, then one capture per assignment.
+            assert [c["actor"] for c in calls].count("simulate_observation") == 3
+
+    async def test_events_come_back_in_the_order_they_happened(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            await approve(client, chain, mission["id"])
+
+            events = await audit_of(client, mission["id"])
+
+            assert [e["id"] for e in events] == sorted(e["id"] for e in events)
+            times = [e["created_at"] for e in events]
+            assert times == sorted(times)
+            statuses = [e["payload"]["to"] for e in events if e["kind"] == "state_change"]
+            assert statuses == ["planning", "awaiting_approval", "executing", "completed"]
+            steps = [e["payload"]["step"] for e in events if e["kind"] == "agent_step"]
+            assert steps == [
+                "commander_parse",
+                "planner_allocate",
+                "safety_validate",
+                "execute",
+                "commander_report",
+            ]
+            # The decision sits between the wait for the operator and the execution.
+            kinds = [e["kind"] for e in events]
+            decision = kinds.index("human_decision")
+            assert statuses.index("awaiting_approval") < statuses.index("executing")
+            assert events[decision]["payload"]["decision"] == "approve"
+            assert events[decision]["actor"] == "operator"
+
+    async def test_an_agent_step_records_the_duration_the_model_and_retry_and_fallback(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            await approve(client, chain, mission["id"])
+
+            events = await audit_of(client, mission["id"])
+
+            steps = {
+                e["payload"]["step"]: e["payload"] for e in events if e["kind"] == "agent_step"
+            }
+            assert all(p["duration_ms"] >= 0 for p in steps.values())
+            for name in ("commander_parse", "planner_allocate", "commander_report"):
+                assert steps[name]["model"] == "fake:model"
+                assert steps[name]["llm_calls"] == 1
+                assert (steps[name]["retry"], steps[name]["fallback"]) == (False, False)
+            for name in ("safety_validate", "execute"):
+                assert (steps[name]["model"], steps[name]["llm_calls"]) == (None, 0)
+
+    async def test_a_rejected_mission_records_the_decision_and_note_and_no_execution(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            response = await client.post(
+                f"/missions/{mission['id']}/decision",
+                json={"decision": "reject", "note": "Too many satellites."},
+            )
+            assert response.status_code == 200
+            await chain.runner.wait()
+
+            events = await audit_of(client, mission["id"])
+
+            decision = next(e for e in events if e["kind"] == "human_decision")
+            assert decision["payload"] == {"decision": "reject", "note": "Too many satellites."}
+            assert "Too many satellites." in decision["summary"]
+            steps = [e["payload"]["step"] for e in events if e["kind"] == "agent_step"]
+            assert "execute" not in steps and "commander_report" not in steps
+            assert "simulate_observation" not in [e["actor"] for e in events]
+            assert [e["payload"]["to"] for e in events if e["kind"] == "state_change"] == [
+                "planning",
+                "awaiting_approval",
+                "rejected",
+            ]
+
+    async def test_a_skipped_capture_is_recorded_as_an_error_with_its_reason(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            weak = mission["plan"]["assignments"][0]["satellite_id"]
+            async with chain.sessions() as session:
+                await session.execute(
+                    update(Satellite).where(Satellite.id == weak).values(battery_pct=10.0)
+                )
+                await session.commit()
+            await approve(client, chain, mission["id"])
+
+            events = await audit_of(client, mission["id"])
+
+            errors = [e for e in events if e["kind"] == "error"]
+            assert errors
+            assert all(e["actor"] == "executor" for e in errors)
+            assert all(e["payload"]["scope"] == "skipped_capture" for e in errors)
+            assert all(e["payload"]["satellite_id"] == weak for e in errors)
+            assert all("battery" in e["summary"] for e in errors)
+
+    async def test_a_failed_mission_records_the_failure(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            async with chain.sessions() as session:
+                await session.execute(update(Satellite).values(battery_pct=0.0))
+                await session.commit()
+            final = await approve(client, chain, mission["id"])
+
+            events = await audit_of(client, mission["id"])
+
+            assert final["status"] == "failed"
+            failure = next(e for e in events if e["payload"].get("scope") == "mission")
+            assert failure["kind"] == "error"
+            assert failure["summary"] == final["error"]
+            assert events[-1]["payload"]["to"] == "failed"
+
+    async def test_a_failure_to_write_audit_events_is_logged_and_the_mission_still_completes(
+        self,
+        client: httpx.AsyncClient,
+        app: FastAPI,
+        database_url: str,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        broken_engine = create_async_engine("postgresql+asyncpg://nobody:x@localhost:1/none")
+        broken = AuditLog(async_sessionmaker(broken_engine))
+        async with open_chain(app, database_url, audit=broken) as chain:
+            mission = await planned(client, chain)
+
+            final = await approve(client, chain, mission["id"])
+            await broken.flush()
+
+            assert final["status"] == "completed", final
+            assert "could not write an audit event" in caplog.text
+        await broken.close()
+        await broken_engine.dispose()
+
+    async def test_a_client_that_connects_late_gets_the_steps_and_calls_from_the_trail(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            await approve(client, chain, mission["id"])
+
+            stream = follow(
+                mission["id"], app.state.mission_events, chain.sessions, audit=app.state.audit_log
+            )
+            late = [e async for e in stream if e is not None]
+
+            kinds = [e.type for e in late]
+            assert kinds.count("agent_step") == 5
+            assert kinds.count("tool_call") == len(chain.mcp_calls)
+            assert kinds.count("capture") == 3
+            assert kinds[-2:] == ["report_ready", "status_changed"]
+            assert [e.data["status"] for e in late if e.type == "status_changed"] == [
+                "planning",
+                "awaiting_approval",
+                "executing",
+                "completed",
+            ]
+
+    async def test_the_audit_route_answers_404_for_an_unknown_mission(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        response = await client.get("/missions/999999/audit")
+
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+    async def test_every_event_is_returned_with_its_kind_actor_summary_and_payload(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+
+            events = await audit_of(client, mission["id"])
+
+            assert events
+            for event in events:
+                assert set(event) == {
+                    "id",
+                    "mission_id",
+                    "kind",
+                    "actor",
+                    "summary",
+                    "payload",
+                    "created_at",
+                }
+                assert event["mission_id"] == mission["id"]
+                assert event["summary"]

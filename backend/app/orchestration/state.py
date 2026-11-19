@@ -31,5 +31,8 @@ class MissionState(TypedDict, total=False):
     # What the execute step did: the captures stored and the assignments skipped, with reasons.
     execution: dict[str, Any]
     decision: Decision
+    # What the last node did that the audit trail records: the model, how many calls, whether a
+    # retry or a fallback was used. Replaced by each node; the runner reads and records it.
+    audit: dict[str, Any]
     # A node that returns this stops the mission as failed; a node that raises does the same.
     error: str

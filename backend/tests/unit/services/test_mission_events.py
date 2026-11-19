@@ -1,11 +1,13 @@
 """Tests for the mission event channel and the snapshot, with no database."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
 from app.mcp.client import CallRecord
 from app.models import Mission
+from app.schemas.audit import AuditEventRead, AuditKind
 from app.schemas.mission import MissionStatus
 from app.schemas.observation import ObservationRead
 from app.services.mission_events import (
@@ -85,11 +87,19 @@ class TestAnEvent:
             (MissionEvent("awaiting_approval", {}), "awaiting_approval"),
             (MissionEvent("report_ready", {}), "report_ready"),
             (MissionEvent("error", {}), "error"),
-            (MissionEvent("agent_step", {}), None),
-            (MissionEvent("tool_call", {}), None),
+            # Steps and tool calls are told apart by the time they happened, which the live event
+            # and its audit row share.
+            (
+                MissionEvent("agent_step", {"step": "execute"}, NOW),
+                "step:2026-11-17T12:00:00+00:00:execute",
+            ),
+            (
+                MissionEvent("tool_call", {"tool": "find_passes"}, NOW),
+                "tool:2026-11-17T12:00:00+00:00:find_passes",
+            ),
         ],
     )
-    def test_it_has_a_key_when_the_database_can_say_it_happened(
+    def test_it_has_a_key_that_says_what_happened_and_when(
         self, event: MissionEvent, key: str | None
     ) -> None:
         assert event.key == key
@@ -261,3 +271,212 @@ class TestTheSnapshot:
         )
 
         assert not {"agent_step", "tool_call"} & set(types(events))
+
+
+def audit(
+    event_id: int,
+    kind: str,
+    actor: str,
+    at_s: int,
+    text: str = "x",
+    **payload: object,
+) -> AuditEventRead:
+    """An audit event `at_s` seconds after NOW."""
+    return AuditEventRead(
+        id=event_id,
+        mission_id=8,
+        kind=AuditKind(kind),
+        actor=actor,
+        summary=text,
+        payload=dict(payload),
+        created_at=NOW + timedelta(seconds=at_s),
+    )
+
+
+def status_change(event_id: int, at_s: int, before: str, after: str) -> AuditEventRead:
+    return audit(event_id, "state_change", "system", at_s, "", **{"from": before, "to": after})
+
+
+def step(event_id: int, at_s: int, node: str = "planner_allocate") -> AuditEventRead:
+    return audit(
+        event_id,
+        "agent_step",
+        "planner",
+        at_s,
+        "done",
+        step=node,
+        summary="A plan.",
+        duration_ms=5.0,
+    )
+
+
+class TestSnapshotFromTheAuditTrail:
+    def test_the_audited_steps_calls_and_status_changes_come_back_as_events_in_order(self) -> None:
+        trail = [
+            status_change(1, 0, "draft", "planning"),
+            audit(2, "tool_call", "find_passes", 1, arguments="{}", duration_ms=9.0, outcome="ok"),
+            step(3, 2),
+            status_change(4, 3, "planning", "rejected"),
+        ]
+
+        events = snapshot_events(mission(MissionStatus.REJECTED), [], trail)
+
+        assert types(events) == ["status_changed", "tool_call", "agent_step", "status_changed"]
+        assert events[1].data == {
+            "tool": "find_passes",
+            "arguments": "{}",
+            "duration_ms": 9.0,
+            "outcome": "ok",
+        }
+        assert events[2].data == {
+            "agent": "planner",
+            "step": "planner_allocate",
+            "summary": "A plan.",
+            "duration_ms": 5.0,
+        }
+        assert events[0].data == {"status": "planning", "previous": "draft"}
+
+    def test_the_whole_status_history_is_there_not_only_the_current_status(self) -> None:
+        trail = [
+            status_change(1, 0, "draft", "planning"),
+            status_change(2, 5, "planning", "awaiting_approval"),
+        ]
+        waiting = mission(MissionStatus.AWAITING_APPROVAL, plan=PLAN, safety=SAFETY)
+
+        events = snapshot_events(waiting, [], trail)
+
+        statuses = [e.data["status"] for e in events if e.type == "status_changed"]
+        assert statuses == ["planning", "awaiting_approval"]
+
+    def test_the_plan_and_the_wait_come_just_before_the_change_to_awaiting_approval(self) -> None:
+        trail = [
+            status_change(1, 0, "draft", "planning"),
+            step(2, 4, "safety_validate"),
+            status_change(3, 5, "planning", "awaiting_approval"),
+        ]
+        waiting = mission(MissionStatus.AWAITING_APPROVAL, plan=PLAN, safety=SAFETY)
+
+        events = snapshot_events(waiting, [], trail)
+
+        assert types(events) == [
+            "status_changed",
+            "agent_step",
+            "plan_ready",
+            "awaiting_approval",
+            "status_changed",
+        ]
+
+    def test_the_report_comes_just_before_the_change_to_completed(self) -> None:
+        trail = [
+            status_change(1, 0, "draft", "planning"),
+            status_change(2, 5, "planning", "awaiting_approval"),
+            status_change(3, 6, "awaiting_approval", "executing"),
+            step(4, 8, "commander_report"),
+            status_change(5, 9, "executing", "completed"),
+        ]
+        done = mission(MissionStatus.COMPLETED, plan=PLAN, safety=SAFETY, report={"summary": "x"})
+
+        events = snapshot_events(done, [], trail)
+
+        assert types(events)[-3:] == ["agent_step", "report_ready", "status_changed"]
+
+    def test_captures_sit_among_the_audit_events_by_the_time_they_were_stored(self) -> None:
+        trail = [
+            status_change(1, 6, "awaiting_approval", "executing"),
+            status_change(2, 9, "executing", "completed"),
+        ]
+        stored = capture(5).model_copy(update={"created_at": NOW + timedelta(seconds=7)})
+
+        events = snapshot_events(mission(MissionStatus.COMPLETED), [stored], trail)
+
+        assert types(events) == ["status_changed", "capture", "status_changed"]
+
+    def test_a_decision_and_a_skipped_capture_are_audited_but_are_not_stream_events(self) -> None:
+        trail = [
+            status_change(1, 0, "draft", "planning"),
+            audit(2, "human_decision", "operator", 1, "Approved.", decision="approve"),
+            audit(3, "error", "executor", 2, "offline", scope="skipped_capture"),
+        ]
+
+        events = snapshot_events(mission(MissionStatus.PLANNING), [], trail)
+
+        assert types(events) == ["status_changed"]
+
+    def test_a_failure_is_an_error_event_before_the_failed_status(self) -> None:
+        trail = [
+            status_change(1, 0, "draft", "planning"),
+            audit(2, "error", "system", 1, "No pass.", scope="mission"),
+            status_change(3, 1, "planning", "failed"),
+        ]
+
+        events = snapshot_events(mission(MissionStatus.FAILED, error="No pass."), [], trail)
+
+        assert types(events) == ["status_changed", "error", "status_changed"]
+        assert events[1].data == {"message": "No pass."}
+
+    def test_the_current_status_is_last_even_if_the_audit_row_for_it_was_lost(self) -> None:
+        trail = [status_change(1, 0, "draft", "planning")]
+
+        events = snapshot_events(mission(MissionStatus.EXECUTING), [], trail)
+
+        assert (events[-1].type, events[-1].data["status"]) == ("status_changed", "executing")
+
+    def test_a_mission_from_before_the_audit_trail_has_only_what_its_rows_say(self) -> None:
+        done = mission(MissionStatus.COMPLETED, plan=PLAN, safety=SAFETY, report={"summary": "x"})
+
+        events = snapshot_events(done, [capture(1)])
+
+        assert types(events) == ["plan_ready", "capture", "report_ready", "status_changed"]
+
+    def test_an_audit_step_and_the_live_event_of_the_same_happening_share_a_key(self) -> None:
+        from_audit = snapshot_events(mission(MissionStatus.PLANNING), [], [step(1, 2)])[0]
+        live = MissionEvent("agent_step", {"step": "planner_allocate"}, NOW + timedelta(seconds=2))
+
+        assert from_audit.key == live.key
+
+
+class FakeAudit:
+    """Notes what is recorded, and answers with a fixed time."""
+
+    def __init__(self) -> None:
+        self.recorded: list[dict[str, Any]] = []
+
+    def record(
+        self,
+        mission_id: int,
+        kind: AuditKind,
+        actor: str,
+        summary: str,
+        payload: dict[str, Any] | None = None,
+        at: datetime | None = None,
+    ) -> datetime:
+        self.recorded.append(
+            {"mission_id": mission_id, "kind": kind, "actor": actor, "payload": payload}
+        )
+        return NOW
+
+
+class TestToolCallsAreAudited:
+    async def test_a_tool_call_is_recorded_and_published_with_the_same_time(self) -> None:
+        fake = FakeAudit()
+        events = MissionEvents(fake)  # type: ignore[arg-type]
+        token = current_mission_id.set(8)
+        try:
+            with events.subscribe(8) as queue:
+                events.record_tool_call(CallRecord("find_passes", "{}", 12.34, "ok", attempts=2))
+                event = queue.get_nowait()
+        finally:
+            current_mission_id.reset(token)
+
+        assert event.at == NOW
+        recorded = fake.recorded[0]
+        assert (recorded["mission_id"], recorded["actor"]) == (8, "find_passes")
+        assert recorded["kind"] is AuditKind.TOOL_CALL
+        assert recorded["payload"]["attempts"] == 2
+
+    async def test_a_call_made_outside_a_mission_is_not_audited(self) -> None:
+        fake = FakeAudit()
+
+        MissionEvents(fake).record_tool_call(CallRecord("find_passes", "{}", 1.0, "ok"))  # type: ignore[arg-type]
+
+        assert fake.recorded == []

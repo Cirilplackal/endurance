@@ -21,6 +21,7 @@ from app.llm.factory import create_llm_provider
 from app.mcp.client import CallRecord, McpClient, record_call
 from app.orchestration.checkpointer import MissionCheckpointer
 from app.orchestration.graph import GraphNodes
+from app.services.audit import AuditLog
 from app.services.hotspots import HotspotService
 from app.services.mission_events import MissionEvents
 from app.services.mission_report import load_report_records
@@ -58,7 +59,9 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
         app.state.session_factory = async_sessionmaker(app.state.engine, expire_on_commit=False)
         app.state.http_client = httpx.AsyncClient()
         app.state.sim_clock = SimClock(settings.sim_speed)
-        events = MissionEvents()
+        audit = AuditLog(app.state.session_factory)
+        app.state.audit_log = audit
+        events = MissionEvents(audit)
         app.state.mission_events = events
 
         def record_and_publish(record: CallRecord) -> None:
@@ -81,6 +84,7 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
             MissionCheckpointer(settings.database_url),
             graph_nodes,
             events,
+            audit,
         )
         await _seed_hotspots(app)
         # In the background: with Postgres down this waits for its timeout, and startup must not.
@@ -89,6 +93,7 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
         app.state.recovery_task.cancel()
         await asyncio.gather(app.state.recovery_task, return_exceptions=True)
         await app.state.mission_runner.close()
+        await app.state.audit_log.close()
         await app.state.http_client.aclose()
         await app.state.engine.dispose()
 

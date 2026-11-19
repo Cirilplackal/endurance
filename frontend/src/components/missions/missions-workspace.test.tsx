@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeFleet } from "@/lib/fleet-factory";
-import { FAILED_SAFETY, makeMission, makeObservation } from "@/lib/mission-factory";
+import { FAILED_SAFETY, makeAuditEvent, makeMission, makeObservation } from "@/lib/mission-factory";
 import { useFleetStore } from "@/stores/fleet";
 import { useHotspotStore } from "@/stores/hotspots";
 import { useMissionStore } from "@/stores/missions";
@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   createMission: vi.fn(),
   decideMission: vi.fn(),
   getObservations: vi.fn(),
+  getAudit: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -31,6 +32,7 @@ vi.mock("@/components/globe/globe-view", () => ({ GlobeView: () => <div data-tes
 beforeEach(() => {
   Object.values(api).forEach((mock) => mock.mockReset());
   api.getObservations.mockResolvedValue({ observations: [] });
+  api.getAudit.mockResolvedValue({ events: [] });
   api.getMissions.mockResolvedValue({ missions: [] });
   useMissionStore.setState({ missions: null, openId: null, busy: false, error: null, actionError: null });
   useFleetStore.setState({ fleet: makeFleet() });
@@ -252,5 +254,29 @@ describe("MissionsWorkspace captures and timeline", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear selection" }));
 
     expect(screen.getByText("Select a capture to see its detail.")).toBeInTheDocument();
+  });
+
+  it("shows the audit trail of the open mission, with its payload on demand", async () => {
+    openMission(completed());
+    const event = makeAuditEvent({ id: 3, summary: "find_passes: ok (190.0 ms)" });
+    api.getAudit.mockResolvedValue({ events: [event] });
+    useMissionStore.setState({ audit: { 8: [event] } });
+    render(<MissionsWorkspace />);
+
+    const table = await screen.findByRole("table", { name: "Audit events" });
+    expect(within(table).getByText("find_passes: ok (190.0 ms)")).toBeInTheDocument();
+    expect(screen.queryByText(/"outcome"/)).not.toBeInTheDocument();
+
+    await userEvent.click(within(table).getByRole("button", { name: "12:00:05.123Z" }));
+
+    expect(screen.getByText(/"outcome": "ok"/)).toBeInTheDocument();
+  });
+
+  it("says nothing has been recorded for a mission with no audit events", async () => {
+    openMission(completed());
+    useMissionStore.setState({ audit: {} });
+    render(<MissionsWorkspace />);
+
+    expect(await screen.findByText(/Nothing has been recorded/)).toBeInTheDocument();
   });
 });

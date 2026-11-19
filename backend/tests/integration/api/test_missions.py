@@ -404,8 +404,20 @@ class TestEvents:
         assert response.headers["cache-control"] == "no-cache"
         assert response.text.startswith("retry: 1000\n\n")
         received = sse_events(response.text)
-        assert [e["type"] for e in received] == ["plan_ready", "status_changed"]
-        assert received[-1]["data"] == {"status": "rejected"}
+        # Built from the audit trail and the rows, in the order things happened.
+        assert [e["type"] for e in received] == [
+            "status_changed",
+            "agent_step",
+            "agent_step",
+            "agent_step",
+            "plan_ready",
+            "awaiting_approval",
+            "status_changed",
+            "status_changed",
+        ]
+        statuses = [e["data"]["status"] for e in received if e["type"] == "status_changed"]
+        assert statuses == ["planning", "awaiting_approval", "rejected"]
+        assert received[-1]["data"] == {"status": "rejected", "previous": "awaiting_approval"}
 
     async def test_every_event_is_type_time_and_data(
         self, client: httpx.AsyncClient, mission_runner: MissionRunner

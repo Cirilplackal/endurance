@@ -122,8 +122,27 @@ transaction that charges the satellite (section 6).
 weather `{ "cloud_cover_pct": float, "wind_kph": float, "wind_dir_deg": float }`.
 
 ### `audit_events`
-`id`, `mission_id`, `kind`, `actor` (agent name, tool name, or `operator`), `summary`,
-`payload` (JSONB), `created_at`
+`id`, `mission_id`, `kind`, `actor` (agent name, tool name, `operator` or `system`), `summary`,
+`payload` (JSONB, default `{}`), `created_at`
+
+Migration `0006`. `mission_id` references `missions` (deleted with its mission); `kind` is one of
+the `audit_kind` values with a CHECK; the index is on (`mission_id`, `id`). Rows are only added.
+`created_at` is when the event happened, as the recorder saw it, not when the row was written. The
+order of events is the order of `id`.
+
+| `kind` | `actor` | `summary` | `payload` |
+|---|---|---|---|
+| `state_change` | `system` | `Status planning -> awaiting_approval` | `{ from, to }` |
+| `agent_step` | `commander`, `planner`, `safety` or `executor` | `<node>: <what it produced>` | `{ step, summary, duration_ms, model, llm_calls, retry, fallback }` |
+| `tool_call` | the tool name | `<tool>: <outcome> (<ms> ms)` | `{ tool, arguments, duration_ms, outcome, attempts, detail }` |
+| `human_decision` | `operator` | `Approved the plan.` or `Rejected the plan. Note: ...` | `{ decision: "approve" \| "reject", note }` |
+| `error` | `system` for a failed mission, `executor` for a skipped capture | the failure message or the skip reason | `{ scope: "mission" }` or `{ scope: "skipped_capture", satellite_id, hotspot_id, start_min }` |
+
+For an `agent_step`, `model` is the provider and model name (null when the step made no model
+call), `llm_calls` how many model calls the step made, `retry` whether it needed more than one,
+and `fallback` whether a fallback was used (the greedy planner, or the report template).
+`duration_ms` is the time since the previous step of the run. The nodes put these in
+`MissionState.audit`, which the runner reads and records; each node replaces it.
 
 LangGraph checkpoint tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
 `checkpoint_migrations`) are created by the Postgres checkpointer on its first use, in the same
@@ -389,7 +408,7 @@ Base URL `http://localhost:8000`. Errors use one shape:
 | `POST /missions/{id}/decision` | Body `{ decision: "approve"|"reject", note? }`; returns the mission, `executing` after an approval and `rejected` after a rejection |
 | `GET /missions/{id}/observations` | `{ "observations": [...] }`: the mission captures in time order (`captured_at_min`, then ID), each with `id`, `mission_id`, `satellite_id`, `callsign`, `sensor_type`, `hotspot_id`, `hotspot_lat`, `hotspot_lon`, `captured_at_min`, `footprint_lat`, `footprint_lon`, `reading`, `confidence`, `data_size_mb`, `simulated: true`, `created_at`. An empty list before the mission executes; 404 for an unknown mission |
 | `GET /missions/{id}/events` | Server-sent events stream of the mission events (section 8); 404 for an unknown mission |
-| `GET /missions/{id}/audit` | Audit trail |
+| `GET /missions/{id}/audit` | `{ "events": [...] }`: everything recorded about the mission in the order it happened (`id` order), each with `id`, `mission_id`, `kind`, `actor`, `summary`, `payload`, `created_at`. It waits for events recorded a moment earlier to be written, so a mission that just ended is complete. 404 for an unknown mission |
 
 Mission routes. Every mission is a `MissionRead` (section 5), with `simulated: true`. Planning does
 not hold up the answer to `POST /missions`: the client follows the status with
@@ -485,8 +504,8 @@ values, derived from a hash, in the per-sensor shapes of section 4. `data_size_m
 ## 7. MCP server: `satellite-ops`
 
 Streamable HTTP at `http://localhost:8100/mcp`. Thin adapter over the backend API.
-Every call is logged as an `audit_events` row of kind `tool_call`. Until that table exists
-(Sprint 6), the backend client logs each call (tool, argument summary, duration in
+Every call the agents make for a mission is recorded as an `audit_events` row of kind `tool_call`
+(tied to the mission whose run is current) and is also logged. The backend client logs each call (tool, argument summary, duration in
 milliseconds, outcome) through one function, `record_call` in `backend/app/mcp/client.py`. `GET /health` on
 the same port returns `{ "status": "ok" }` as a liveness check.
 
@@ -522,12 +541,16 @@ and opens no database connection.
 | `report_ready` | `{ report }` | the report is stored, before the terminal status |
 | `error` | `{ message }` | the mission failed, before the terminal status |
 
-**On connect** the stream sends a snapshot of what the database holds, then live events:
-`plan_ready` (if there is a plan), `awaiting_approval` (if the mission is waiting), one `capture`
-per stored capture in time order, `report_ready`, `error` (if it failed), and `status_changed`
-with the current status last. Agent steps and tool calls are not stored (the audit trail arrives
-in Sprint 6), so they are only ever live. The channel subscribes before it reads the database, and a
-live event the snapshot already held (same status, same capture ID, same plan) is dropped, so a
+**On connect** the stream sends a snapshot built from the audit trail and the stored rows, in the
+order things happened, then live events. From the audit trail: every `status_changed` (the whole
+history), `agent_step`, `tool_call` and, for a failed mission, `error`. From the rows: `plan_ready`
+and `awaiting_approval` just before the change to `awaiting_approval`, one `capture` per stored
+capture at the time it was stored, and `report_ready` just before the change to `completed`.
+Decisions and skipped captures are audited but are not stream events. The current status is always
+last. A mission from before the audit trail has only what its rows say. The channel flushes the
+audit queue and subscribes before it reads the database, and a live event the snapshot already
+held (same status, same capture ID, same plan, same step or tool call, which share the time they
+were recorded with) is dropped, so a
 client that connects mid-mission gets the earlier events first, then the new ones, in order and
 without repeats. Every client of a mission receives every event.
 
@@ -540,3 +563,11 @@ page shows no gap; a client applies events idempotently.
 The channel is in the backend process (`services/mission_events.py`): the runner publishes status
 changes, agent steps, the plan and the report, a stored capture publishes itself after it commits,
 and the MCP client reports each call (tied to the mission whose run is current).
+
+**The audit trail** (`services/audit.py`, `AuditLog.record`) is written beside the events: the
+runner records each state change, agent step, decision, failure and skipped capture, and the
+channel records each tool call, with the same time as the live event. `record` never waits and
+never raises: it stamps the event and queues it, and one background task writes the queue in order,
+so events recorded from synchronous code keep their order. A write that fails is logged and that
+row is lost; the mission goes on. `flush` waits for the queue; `GET .../audit` and the stream's
+snapshot call it first.

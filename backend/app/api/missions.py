@@ -9,11 +9,18 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.db import get_session
-from app.core.missions import get_mission_events, get_mission_runner, get_session_factory
+from app.core.missions import (
+    get_audit_log,
+    get_mission_events,
+    get_mission_runner,
+    get_session_factory,
+)
+from app.schemas.audit import AuditEventList
 from app.schemas.mission import MissionCreate, MissionDecision, MissionList, MissionRead
 from app.schemas.observation import ObservationList
 from app.services import mission_events as events_service
 from app.services import missions
+from app.services.audit import AuditLog, list_audit_events
 from app.services.mission_events import MissionEvent, MissionEvents
 from app.services.mission_runner import MissionRunner
 from app.services.observations import list_mission_observations
@@ -65,6 +72,20 @@ async def read_observations(mission_id: int, session: Session) -> ObservationLis
     return ObservationList(observations=await list_mission_observations(session, mission_id))
 
 
+@router.get("/{mission_id}/audit")
+async def read_audit(
+    mission_id: int,
+    session: Session,
+    audit: Annotated[AuditLog | None, Depends(get_audit_log)],
+) -> AuditEventList:
+    """Return everything recorded about the mission, in the order it happened; 404 if unknown."""
+    await missions.get_mission(session, mission_id)
+    if audit is not None:
+        # Events recorded a moment ago may still be queued; wait so the answer is complete.
+        await audit.flush()
+    return AuditEventList(events=await list_audit_events(session, mission_id))
+
+
 def _encode(event: MissionEvent | None) -> str:
     """One server-sent event, or a heartbeat comment for `None`."""
     if event is None:
@@ -84,6 +105,7 @@ async def stream_events(
     mission_id: int,
     events: Annotated[MissionEvents, Depends(get_mission_events)],
     sessions: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    audit: Annotated[AuditLog | None, Depends(get_audit_log)],
 ) -> StreamingResponse:
     """Stream the mission events: a snapshot of what is stored, then live events.
 
@@ -93,7 +115,7 @@ async def stream_events(
     async with sessions() as session:
         await missions.get_mission(session, mission_id)
     return StreamingResponse(
-        _sse(events_service.follow(mission_id, events, sessions)),
+        _sse(events_service.follow(mission_id, events, sessions, audit=audit)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

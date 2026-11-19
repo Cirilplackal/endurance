@@ -8,6 +8,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Coroutine
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from langgraph.types import Command, StateSnapshot
@@ -30,7 +31,9 @@ from app.orchestration.graph import (
     build_graph,
 )
 from app.orchestration.state import Decision, MissionState
+from app.schemas.audit import AuditKind
 from app.schemas.mission import MissionStatus
+from app.services.audit import AuditLog
 from app.services.mission_events import MissionEvents, current_mission_id
 from app.services.mission_states import is_terminal, transition
 from app.services.satellite_tasking import (
@@ -92,8 +95,10 @@ class MissionRunner:
         checkpointer: MissionCheckpointer,
         nodes: GraphNodes | None = None,
         events: MissionEvents | None = None,
+        audit: AuditLog | None = None,
     ) -> None:
         self._events = events or MissionEvents()
+        self._audit = audit
         self._sessions = session_factory
         self._checkpointer = checkpointer
         self._nodes = nodes
@@ -128,6 +133,14 @@ class MissionRunner:
                 # The satellites of the plan are busy until the mission ends.
                 await task_satellites(session, planned_satellite_ids(mission.plan))
             await session.commit()
+        self._record(
+            mission_id,
+            AuditKind.HUMAN_DECISION,
+            "operator",
+            ("Approved the plan." if approved else "Rejected the plan.")
+            + (f" Note: {note}" if note else ""),
+            {"decision": decision, "note": note},
+        )
         self._publish_status(mission_id, target, previous)
         command: Command[Decision] = Command(resume=Decision(approved=approved, note=note))
         self._spawn(mission_id, self._run(mission_id, command))
@@ -293,18 +306,35 @@ class MissionRunner:
                     # Before the row is written: the last step must come before the terminal
                     # status, which ends the stream.
                     now = time.perf_counter()
-                    self._events.publish(
+                    step: dict[str, Any] = {
+                        "agent": AGENT_OF_NODE[node],
+                        "step": node,
+                        "summary": step_summary(node, update),
+                        # Since the previous step of this run, so the first includes start-up.
+                        "duration_ms": round((now - mark) * 1000, 1),
+                    }
+                    at = self._record(
                         mission_id,
-                        "agent_step",
+                        AuditKind.AGENT_STEP,
+                        step["agent"],
+                        f"{step['step']}: {step['summary']}",
                         {
-                            "agent": AGENT_OF_NODE[node],
+                            **update.get("audit", {}),
                             "step": node,
-                            "summary": step_summary(node, update),
-                            # Since the previous step of this run, so the first includes start-up.
-                            "duration_ms": round((now - mark) * 1000, 1),
+                            "summary": step["summary"],
+                            "duration_ms": step["duration_ms"],
                         },
                     )
+                    self._events.publish(mission_id, "agent_step", step, at)
                     mark = now
+                    for skipped in update.get("execution", {}).get("skipped", []):
+                        self._record(
+                            mission_id,
+                            AuditKind.ERROR,
+                            "executor",
+                            skipped.get("reason", "A capture was skipped."),
+                            {"scope": "skipped_capture", **skipped},
+                        )
                 await self._apply(
                     mission_id, MissionStatus.COMPLETED if finished else None, **stored
                 )
@@ -342,10 +372,33 @@ class MissionRunner:
     def _publish_status(
         self, mission_id: int, status: MissionStatus, previous: MissionStatus
     ) -> None:
-        """Tell the clients following `mission_id` that its status changed."""
-        self._events.publish(
-            mission_id, "status_changed", {"status": status.value, "previous": previous.value}
+        """Record a status change, and tell the clients following `mission_id` about it."""
+        at = self._record(
+            mission_id,
+            AuditKind.STATE_CHANGE,
+            "system",
+            f"Status {previous.value} -> {status.value}",
+            {"from": previous.value, "to": status.value},
         )
+        self._events.publish(
+            mission_id,
+            "status_changed",
+            {"status": status.value, "previous": previous.value},
+            at,
+        )
+
+    def _record(
+        self,
+        mission_id: int,
+        kind: AuditKind,
+        actor: str,
+        summary: str,
+        payload: dict[str, Any] | None = None,
+    ) -> datetime:
+        """Record an audit event if there is an audit log; return the time it is stamped with."""
+        if self._audit is None:
+            return datetime.now(UTC)
+        return self._audit.record(mission_id, kind, actor, summary, payload)
 
     async def _fail(self, mission_id: int, exc: Exception) -> None:
         """Mark the mission failed and record why; a mission that already ended is left as is."""
@@ -373,7 +426,8 @@ class MissionRunner:
                         session, mission.id, planned_satellite_ids(mission.plan)
                     )
                 await session.commit()
-            self._events.publish(mission_id, "error", {"message": message})
+            at = self._record(mission_id, AuditKind.ERROR, "system", message, {"scope": "mission"})
+            self._events.publish(mission_id, "error", {"message": message}, at)
             self._publish_status(mission_id, MissionStatus.FAILED, previous)
         except Exception:  # noqa: BLE001 - nothing more can be done if the database is gone
             logger.exception("mission %s: could not record the failure", mission_id)

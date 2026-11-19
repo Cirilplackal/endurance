@@ -6,6 +6,7 @@ import type {
   DecisionBody,
   Mission,
   MissionListResponse,
+  AuditListResponse,
   ObservationListResponse,
 } from "@/types/mission";
 
@@ -112,6 +113,11 @@ export function getObservations(
   signal?: AbortSignal,
 ): Promise<ObservationListResponse> {
   return getJson(`/missions/${id}/observations`, signal);
+}
+
+/** GET /missions/{id}/audit: everything recorded about the mission, in order. */
+export function getAudit(id: number, signal?: AbortSignal): Promise<AuditListResponse> {
+  return getJson(`/missions/${id}/audit`, signal);
 }
 
 /** The URL of the server-sent event stream of a mission, for `EventSource`. */

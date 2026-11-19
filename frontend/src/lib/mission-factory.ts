@@ -1,6 +1,7 @@
 // Test factory for missions: a mission waiting for approval by default, with any field overridable.
 import type {
   Assignment,
+  AuditEvent,
   Mission,
   MissionPlan,
   MissionReport,
@@ -153,6 +154,21 @@ export function makeReport(overrides: Partial<MissionReport> = {}): MissionRepor
       model: "ollama:qwen3:4b",
       fallback_reason: null,
     },
+    ...overrides,
+  };
+}
+
+
+/** Builds one audit event; `overrides` replace any field. */
+export function makeAuditEvent(overrides: Partial<AuditEvent> = {}): AuditEvent {
+  return {
+    id: 1,
+    mission_id: 8,
+    kind: "tool_call",
+    actor: "find_passes",
+    summary: "find_passes: ok (190.0 ms)",
+    payload: { arguments: "{}", duration_ms: 190, outcome: "ok", attempts: 1, detail: "" },
+    created_at: "2026-11-19T12:00:05.123456Z",
     ...overrides,
   };
 }

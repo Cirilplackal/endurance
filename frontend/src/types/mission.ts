@@ -186,6 +186,28 @@ export interface ObservationListResponse {
   observations: Observation[];
 }
 
+/** What an audit event records. */
+export type AuditKind = "agent_step" | "tool_call" | "human_decision" | "state_change" | "error";
+
+/** One recorded event of a mission, from GET /missions/{id}/audit. */
+export interface AuditEvent {
+  id: number;
+  mission_id: number;
+  kind: AuditKind;
+  // The agent, the tool, `operator` for a decision, or `system`.
+  actor: string;
+  summary: string;
+  // Details that depend on the kind.
+  payload: Record<string, unknown>;
+  // UTC, ISO 8601: when it happened.
+  created_at: string;
+}
+
+/** Response of GET /missions/{id}/audit: events in the order they happened. */
+export interface AuditListResponse {
+  events: AuditEvent[];
+}
+
 /** One event of a mission, as sent on GET /missions/{id}/events. See docs/contracts.md, section 8. */
 export type MissionEvent =
   | { type: "status_changed"; at: string; data: { status: MissionStatus; previous?: MissionStatus } }

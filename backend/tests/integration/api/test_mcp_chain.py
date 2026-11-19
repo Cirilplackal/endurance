@@ -6,7 +6,7 @@ the same way, so nothing opens a network connection.
 """
 
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -17,7 +17,7 @@ from fastapi import FastAPI
 
 from app.agents.facts import gather_facts
 from app.agents.planner import plan_mission
-from app.mcp.client import McpClient, McpToolError, ToolResult
+from app.mcp.client import CallRecord, McpClient, McpToolError, ToolResult, record_call
 from app.schemas.mission import MissionSpec, SensorType
 from scripts.mcp_smoke import run_smoke
 from tests.factories import FakeProvider
@@ -50,8 +50,13 @@ LAND = [-180, -60, 180, 75]
 
 
 @asynccontextmanager
-async def connected(app: FastAPI) -> AsyncIterator[McpClient]:
-    """An MCP client wired through the real server to `app`, all in this process."""
+async def connected(
+    app: FastAPI, record: Callable[[CallRecord], None] = record_call
+) -> AsyncIterator[McpClient]:
+    """An MCP client wired through the real server to `app`, all in this process.
+
+    `record` receives every call the client makes, as in the app.
+    """
     backend = BackendClient("http://backend.test", transport=httpx.ASGITransport(app=app))
     mcp_app = build_server(backend).streamable_http_app()
     async with mcp_app.router.lifespan_context(mcp_app):
@@ -67,7 +72,7 @@ async def connected(app: FastAPI) -> AsyncIterator[McpClient]:
                 timeout=timeout,
             )
 
-        yield McpClient(URL, http_client_factory=factory)
+        yield McpClient(URL, http_client_factory=factory, record=record)
 
 
 def _data(result: ToolResult) -> dict[str, Any]:

@@ -11,7 +11,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 import app.agents
-from app.agents.nodes import build_nodes
+from app.agents.commander import CapabilityChoice
+from app.agents.nodes import CountingProvider, build_nodes
 from app.agents.report import ReportRecords
 from app.orchestration.errors import MissionFailedError
 from app.orchestration.graph import GraphNodes, build_graph
@@ -180,6 +181,86 @@ class TestSafetyNode:
 
         with pytest.raises(MissionFailedError, match="failed the safety check"):
             await nodes.safety_validate(state)
+
+
+async def audit_notes(provider: FakeProvider) -> dict[str, dict[str, Any]]:
+    """The audit note each node returned on its way to the approval pause, by node name."""
+    graph = build_graph(InMemorySaver(), build_nodes(provider, tools().source))
+    notes: dict[str, dict[str, Any]] = {}
+    async for chunk in graph.astream(START, CONFIG, stream_mode="updates"):
+        for node, update in chunk.items():
+            if update and "audit" in update:
+                notes[node] = update["audit"]
+    return notes
+
+
+class TestAuditNotes:
+    async def test_a_node_that_calls_the_model_names_it_and_counts_the_calls(self) -> None:
+        notes = await audit_notes(FakeProvider(CAPABILITIES, PICKS))
+
+        assert notes["commander_parse"] == {
+            "model": "fake:model",
+            "llm_calls": 1,
+            "retry": False,
+            "fallback": False,
+        }
+        assert notes["planner_allocate"]["model"] == "fake:model"
+        assert notes["planner_allocate"]["llm_calls"] == 1
+
+    async def test_the_safety_check_makes_no_model_call(self) -> None:
+        notes = await audit_notes(FakeProvider(CAPABILITIES, PICKS))
+
+        assert notes["safety_validate"] == {
+            "model": None,
+            "llm_calls": 0,
+            "retry": False,
+            "fallback": False,
+        }
+
+    async def test_a_bad_first_reply_is_a_retry(self) -> None:
+        notes = await audit_notes(FakeProvider("not json", CAPABILITIES, PICKS))
+
+        assert (notes["commander_parse"]["llm_calls"], notes["commander_parse"]["retry"]) == (
+            2,
+            True,
+        )
+        assert notes["planner_allocate"]["retry"] is False
+
+    async def test_a_planner_that_gave_up_on_the_model_is_a_fallback_after_a_retry(self) -> None:
+        notes = await audit_notes(FakeProvider(CAPABILITIES, "not json", "still not json"))
+
+        planner = notes["planner_allocate"]
+        assert (planner["llm_calls"], planner["retry"], planner["fallback"]) == (2, True, True)
+
+    async def test_a_model_that_cannot_be_reached_for_the_plan_is_a_fallback(self) -> None:
+        notes = await audit_notes(FakeProvider(CAPABILITIES, ConnectionError("down")))
+
+        planner = notes["planner_allocate"]
+        assert (planner["llm_calls"], planner["fallback"]) == (1, True)
+
+
+class TestTheCountingProvider:
+    async def test_it_counts_each_call_and_returns_the_answer_unchanged(self) -> None:
+        inner = FakeProvider(CAPABILITIES, CAPABILITIES)
+        counted = CountingProvider(inner)
+
+        first = await counted.generate_structured(system="s", user="u", schema=CapabilityChoice)
+        await counted.generate_structured(system="s", user="u", schema=CapabilityChoice)
+
+        assert counted.calls == 2
+        assert first.required_capabilities == [SensorType.THERMAL, SensorType.OPTICAL]
+        assert counted.name == "fake:model"
+
+    def test_with_no_call_the_note_names_no_model(self) -> None:
+        assert CountingProvider(FakeProvider()).note()["model"] is None
+
+    async def test_two_counters_do_not_share_a_count(self) -> None:
+        inner = FakeProvider(CAPABILITIES)
+        one, two = CountingProvider(inner), CountingProvider(inner)
+
+        await one.generate_structured(system="s", user="u", schema=CapabilityChoice)
+
+        assert (one.calls, two.calls) == (1, 0)
 
 
 class TestReportNode:

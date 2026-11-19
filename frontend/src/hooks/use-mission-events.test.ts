@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   createMission: vi.fn(),
   decideMission: vi.fn(),
   getObservations: vi.fn(),
+  getAudit: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -66,6 +67,7 @@ beforeEach(() => {
   api.getMissions.mockResolvedValue({ missions: [] });
   api.getMission.mockResolvedValue(makeMission({ id: 8 }));
   api.getObservations.mockResolvedValue({ observations: [] });
+  api.getAudit.mockResolvedValue({ events: [] });
   useMissionStore.setState({
     missions: [makeMission({ id: 8, status: "executing" })],
     openId: null,
