@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 import httpx
 from fastapi import FastAPI
@@ -22,6 +23,7 @@ from app.orchestration.checkpointer import MissionCheckpointer
 from app.orchestration.graph import GraphNodes
 from app.services.hotspots import HotspotService
 from app.services.mission_events import MissionEvents
+from app.services.mission_report import load_report_records
 from app.services.mission_runner import MissionRunner
 from app.simulation.clock import SimClock
 
@@ -70,7 +72,9 @@ def create_app(settings: Settings | None = None, nodes: GraphNodes | None = None
         )
         # Neither the model nor the MCP server is contacted until a mission needs them.
         graph_nodes = nodes or build_nodes(
-            create_llm_provider(settings), app.state.mcp_client.langchain_tools
+            create_llm_provider(settings),
+            app.state.mcp_client.langchain_tools,
+            partial(load_report_records, app.state.session_factory),
         )
         app.state.mission_runner = MissionRunner(
             app.state.session_factory,

@@ -177,7 +177,7 @@ class MissionRead(BaseModel):            # what the API returns
     spec: MissionSpec | None
     plan: MissionPlan | None
     safety: SafetyReport | None
-    report: dict | None
+    report: MissionReport | None   # stored as JSON; shape below
     decision_note: str | None
     error: str | None
     created_at: datetime
@@ -233,8 +233,7 @@ commander_parse -> planner_allocate -> safety_validate -> await_approval -> exec
 `priority` (the operator's input), `spec`, `plan`, `safety`, `report` (each filled by its node),
 `decision` (`{approved, note}`) and `error`. The five nodes other than `await_approval` come from
 `GraphNodes`, whose defaults are stubs with fixed output. The app builds the real parse, plan,
-safety and execute nodes with `agents/nodes.py` (see "Agents" below); `commander_report` stays a
-stub until Sprint 6. `MissionState` also holds `facts`, the fleet, hotspots and passes the planner
+safety, execute and report nodes with `agents/nodes.py` (see "Agents" below). `MissionState` also holds `facts`, the fleet, hotspots and passes the planner
 used, which the safety step checks against, and `execution`, what the execute step did. `await_approval` calls LangGraph's `interrupt`
 with `{mission_id, plan, safety}` and resumes with the operator's `Decision`.
 
@@ -295,8 +294,66 @@ database, service, HTTP client or backend API (a test checks the imports).
   reason}] }`. If nothing was captured the mission becomes `failed` (`No capture succeeded ...`
   with the first reason); otherwise it goes on to `completed`. Running the step again, as after a
   crash, is safe: stored captures come back as they are and nothing is charged twice.
-- **`commander_report`** (still a stub): `report = { summary, observations, skipped }` from
-  `state.execution`, for example `2 of 3 planned captures stored; 1 skipped.`
+- **`commander_report`** (`agents/report.py`, `schemas/report.py`): writes the mission report, in two
+  parts. The agent modules import no database, so the stored captures arrive through a loader the
+  app passes to `build_nodes` (`services/mission_report.py`); without one the node stays a stub that
+  only counts, for tests.
+  1. **Facts, in Python, no model.** From the plan, `state.execution`, the planner's facts and the
+     stored captures: the counts, every target, the satellites used, every capture and every skipped
+     capture with its reason (the `Error executing tool ...:` prefix of the MCP adapter is dropped).
+  2. **Narrative, one structured call.** The model gets the facts as text and writes `summary` and at
+     most four `follow_ups`. A reply that is invalid for the schema, or that contains a number that is
+     not in the facts text (compared as values, so `42.40` and `42.4` are equal), is sent back once
+     with the problem stated. After the second bad reply, or if the model cannot be reached, a
+     fixed-wording template is written from the facts and the report says why. So no figure in the
+     report comes from the model; what the number check cannot catch is a wrong cause in words, which
+     is why the tables are the authority.
+
+### `MissionReport` (stored in `missions.report`, sent in `report_ready`)
+
+```
+MissionReport:
+  summary: str            # the narrative summary, repeated for readers that want one line
+  observations: int       # stored captures; equals facts.captured
+  skipped: int            # skipped captures; equals facts.skipped_count
+  facts: ReportFacts
+  narrative: ReportNarrative
+
+ReportFacts:
+  planned, captured, skipped_count: int
+  targets:    [TargetFact]      # planned hotspots, plan order, each once
+  satellites: [SatelliteFact]   # satellites the plan used, plan order
+  captures:   [CaptureFact]     # stored captures, time order
+  skipped:    [SkippedFact]     # planned captures not stored, each with its reason
+
+TargetFact:     hotspot_id, lat, lon, source ("firms"|"synthetic"), retrieved_at (UTC),
+                detection_confidence (0-1), captures (int), sensors [SensorType],
+                confidence (0-1), provenance, confidence_provenance
+SatelliteFact:  satellite_id, callsign, sensor_type, captures, skipped, provenance
+CaptureFact:    observation_id, hotspot_id, callsign, sensor_type, captured_at_min, confidence, provenance
+SkippedFact:    satellite_id, callsign, hotspot_id, start_min, reason, provenance
+ReportNarrative: summary, follow_ups [str], source ("llm"|"template"), model (str|null),
+                fallback_reason (str|null; set when source is "template")
+provenance:     "real" | "simulated" | "generated"
+```
+
+`provenance` is on every fact. A FIRMS hotspot is `real` and a synthetic one `simulated`; captures,
+satellites and skips are `simulated`. A target's `confidence_provenance` is `simulated` as soon as
+a simulated capture is part of it, otherwise the record's own provenance. The narrative is
+`generated` by definition (`source: "llm"`) or a `template`. Reports stored before E6.1 hold only
+`summary`, `observations` and `skipped` (a list of `{satellite_id, hotspot_id, start_min, reason}`
+in the stub).
+
+**Confidence per hotspot** (`combine_confidence`): the detection confidence `d` and the confidence
+`c_i` of each stored capture of that hotspot are treated as independent evidence that the fire is
+there, so the chance that all are wrong is the product of the chances that each is wrong:
+
+```
+confidence = 1 - (1 - d) * (1 - c_1) * (1 - c_2) * ...      (rounded to 3 decimals)
+```
+
+With no capture it is `d`; a capture can only raise it; the order does not matter; inputs are
+clamped to 0-1. The same inputs always give the same result.
 
 **Satellite tasking** (`services/satellite_tasking.py`). Approving a plan, in the same transaction
 that moves the mission to `executing`, marks the plan's `available` satellites `tasked`; offline

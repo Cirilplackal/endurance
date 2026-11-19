@@ -1,4 +1,4 @@
-"""The real graph nodes for parse, plan and safety check; execute and report stay stubs.
+"""The real graph nodes: parse, plan, safety check, execute and report.
 
 `build_nodes` closes over the LLM provider and a source of MCP tools, so a test can pass a fake
 model and fake tools and the app passes the real ones.
@@ -19,6 +19,7 @@ from app.agents.facts import (
     gather_facts,
 )
 from app.agents.planner import plan_mission
+from app.agents.report import ReportRecords, write_report
 from app.agents.safety import validate_plan
 from app.llm.provider import LLMProvider
 from app.orchestration.errors import MissionFailedError
@@ -29,6 +30,8 @@ from app.schemas.mission import MissionPlan, MissionSpec
 logger = logging.getLogger(__name__)
 
 ToolSource = Callable[[], Awaitable[Sequence[BaseTool]]]
+# Loads a mission's stored captures for its report; the app passes the database-backed one.
+RecordSource = Callable[[int], Awaitable[ReportRecords]]
 
 
 def planned_arguments(planned: dict[str, Any]) -> dict[str, Any]:
@@ -40,8 +43,13 @@ def planned_arguments(planned: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_nodes(provider: LLMProvider, tool_source: ToolSource) -> GraphNodes:
+def build_nodes(
+    provider: LLMProvider, tool_source: ToolSource, record_source: RecordSource | None = None
+) -> GraphNodes:
     """Nodes that use `provider` for language and the tools from `tool_source` for every fact.
+
+    `record_source` gives the report the mission's stored captures. Without it the report node
+    stays the stub, which is only for tests that do not build reports.
 
     `tool_source` is called when a plan needs facts, not when the app starts, so the app runs
     while the MCP server is down; the tools are kept once they have loaded.
@@ -119,11 +127,26 @@ def build_nodes(provider: LLMProvider, tool_source: ToolSource) -> GraphNodes:
             )
         return {"execution": {"captured": captured, "skipped": skipped}}
 
+    async def commander_report(state: MissionState) -> dict[str, Any]:
+        assert record_source is not None  # only built when there is one
+        plan = MissionPlan.model_validate(state["plan"])
+        facts = facts_from_json(state["facts"])
+        records = await record_source(state["mission_id"])
+        report = await write_report(
+            provider,
+            plan,
+            state.get("execution") or {},
+            records,
+            facts.hotspots,
+            {satellite.id: satellite.sensor_type for satellite in facts.satellites},
+        )
+        return {"report": report.model_dump(mode="json")}
+
     defaults = GraphNodes()
     return GraphNodes(
         commander_parse=commander_parse,
         planner_allocate=planner_allocate,
         safety_validate=safety_validate,
         execute=execute,
-        commander_report=defaults.commander_report,
+        commander_report=commander_report if record_source else defaults.commander_report,
     )

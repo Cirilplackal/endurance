@@ -8,9 +8,11 @@ from typing import Any
 import pytest
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 import app.agents
 from app.agents.nodes import build_nodes
+from app.agents.report import ReportRecords
 from app.orchestration.errors import MissionFailedError
 from app.orchestration.graph import GraphNodes, build_graph
 from app.orchestration.state import MissionState
@@ -180,11 +182,29 @@ class TestSafetyNode:
             await nodes.safety_validate(state)
 
 
-class TestStubsRemain:
-    def test_the_report_is_still_the_stub(self) -> None:
+class TestReportNode:
+    def test_without_a_record_source_the_report_is_still_the_stub(self) -> None:
         nodes = build_nodes(FakeProvider(), tools().source)
 
         assert nodes.commander_report is GraphNodes().commander_report
+
+    async def test_with_a_record_source_the_report_has_facts_and_the_models_narrative(self) -> None:
+        async def source(mission_id: int) -> ReportRecords:
+            assert mission_id == 1
+            return ReportRecords(observations=[], callsigns={1: "PGS-03", 2: "ORN-01"})
+
+        reply = '{"summary": "Nothing was stored yet.", "follow_ups": []}'
+        provider = FakeProvider(CAPABILITIES, PICKS, reply)
+        graph = build_graph(InMemorySaver(), build_nodes(provider, tools().source, source))
+        await graph.ainvoke(START, CONFIG)
+
+        final = await graph.ainvoke(Command(resume={"approved": True, "note": None}), CONFIG)
+
+        report = final["report"]
+        assert report["narrative"]["source"] == "llm"
+        assert report["facts"]["planned"] == 2
+        assert [s["callsign"] for s in report["facts"]["satellites"]] == ["PGS-03", "ORN-01"]
+        assert report["summary"] == "Nothing was stored yet."
 
 
 class TestAgentsReachTheWorldOnlyThroughMcp:

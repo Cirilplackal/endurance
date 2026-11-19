@@ -70,5 +70,15 @@ Three lines per working day: done, next, blocked.
 - Issue: the satellite and hotspot selections clear each other (choosing one clears the other), but a capture has to select both. Fixed by selecting the satellite first and then setting the hotspot in the store directly, which does not touch the satellite.
 - Issue: the stream sends the stored events again after a reconnect, so a timeline fed from it would repeat them. Fixed with `eventKey` (a status, a capture or the plan counts once; steps and tool calls are told apart by time), tested.
 - Issue: the capture table was wider than its panel and made the detail section scroll sideways. Fixed by letting the table scroll inside its own container.
-- Next: E5.5 finish the planner spike (#56) when the laptop is cool, then Sprint 6 (#48).
+- Next: E6.1 mission report (#48); the planner spike (E5.5) is held for sprint 7.
+
+## 2026-11-19
+- Done: E6.1 mission report and report view (#48): `schemas/report.py` (`MissionReport`, a provenance on every fact), `agents/report.py` (facts in Python, the documented confidence formula `1 - (1 - d)(1 - c1)(1 - c2)...`, one structured model call for the narrative, number check, template fallback), the real `commander_report` node, `services/mission_report.py` (loads captures and callsigns for it), `llm/prompts/report_narrative.py`; frontend `missions/mission-report.tsx`, report types, a "Template" provenance tag, wrapping columns in `DataTable`. `report_ready` carries the whole report. Real run with Qwen3 4B on missions 32, 33 and 35: narratives passed the number check, mission 33 listed one skipped capture with its reason.
+- Issue: the agent modules may not import the database, but the report needs the stored captures. Fixed by passing a loader into `build_nodes` (the app wires `services/mission_report.py`); without one the node stays the old stub, which keeps the older tests unchanged.
+- Issue: "every number comes from the facts, not the model" cannot be left to the prompt. Fixed by rejecting any reply with a number that is not in the facts text (compared as values), one retry, then the template. It cannot catch a wrong cause in words: on mission 33 the model said a capture was skipped "due to weather conditions" when the facts said cooldown. Added a prompt rule to use the reason from the facts; the tables stay the authority and the PR says so.
+- Issue: the stub stored `skipped` as a list and the new report stores a count (the list is `facts.skipped`). Updated the three execution tests that read it; the frontend only read `summary`.
+- Issue: a skipped reason came through as `Error executing tool simulate_observation: ...`, the MCP adapter prefix. Dropped in the facts, tested.
+- Issue: mission 34, the same objective and region as 33, failed with "No capture succeeded": every planned capture was inside the 30 minute cooldown of mission 33. This is the open point recorded since E5.1 (the planner picks captures that execution refuses); not changed here.
+- Done: moved the held planner spike (E5.5, #56) to a new milestone, Sprint 7 - Planner spike and hardening, and added the sprint to `docs/plan.md`.
+- Next: E6.2 audit trail (#49).
 - Blocked: branch protection on `master`, as above.

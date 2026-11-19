@@ -1,12 +1,16 @@
 // ProvenanceTag: 11 px text in a 1 px box. Grey for simulated, generated and rule-based; white for real data.
 
-/** Where a record comes from. `rule-based` marks a plan made by the fallback planner, not the model. */
-export type Provenance = "simulated" | "generated" | "rule-based" | "real";
+/**
+ * Where a record comes from. `rule-based` marks a plan made by the fallback planner, and
+ * `template` a report narrative written from fixed wording because the model could not be used.
+ */
+export type Provenance = "simulated" | "generated" | "rule-based" | "template" | "real";
 
 const TEXT: Record<Exclude<Provenance, "real">, string> = {
   simulated: "Simulated",
   generated: "Generated",
   "rule-based": "Rule-based",
+  template: "Template",
 };
 
 /** Tag showing a record's provenance. `source` names the origin of real data. */

@@ -7,6 +7,7 @@ model is replaced by a fake that picks the first passes of the list.
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 from typing import Any
 
 import httpx
@@ -16,6 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.agents.nodes import build_nodes
+from app.agents.report import combine_confidence
 from app.core.missions import get_mission_runner
 from app.models import Mission, Observation, Satellite
 from app.orchestration.checkpointer import MissionCheckpointer
@@ -23,6 +25,7 @@ from app.orchestration.state import MissionState
 from app.schemas.mission import MissionPlan, MissionStatus
 from app.schemas.satellite import SatelliteStatus
 from app.services.mission_events import follow
+from app.services.mission_report import load_report_records
 from app.services.mission_runner import MissionRunner
 from tests.factories import FakeProvider
 from tests.integration.api.test_mcp_chain import connected
@@ -34,6 +37,11 @@ ALL_SENSORS = '{"required_capabilities": ["thermal", "optical", "radar", "weathe
 PICKS = (
     '{"picks": [{"pass_number": 1, "reason": "First."}, {"pass_number": 2, "reason": "Second."},'
     ' {"pass_number": 3, "reason": "Third."}], "summary": "Three looks."}'
+)
+# The report narrative; it has no numbers, so every figure still comes from the facts.
+REPORT_REPLY = (
+    '{"summary": "The strongest fire was observed by several satellites. The data is simulated.",'
+    ' "follow_ups": ["Observe the fire again after the next pass."]}'
 )
 READING_KEYS = {
     "optical": {"smoke_visible", "resolution_m"},
@@ -61,12 +69,23 @@ class Chain:
 
 
 @asynccontextmanager
-async def open_chain(app: FastAPI, database_url: str) -> AsyncIterator[Chain]:
-    """The chain for one test. Not a fixture: the MCP session must open and close in one task."""
+async def open_chain(
+    app: FastAPI, database_url: str, report_reply: str | None = REPORT_REPLY
+) -> AsyncIterator[Chain]:
+    """The chain for one test. Not a fixture: the MCP session must open and close in one task.
+
+    Without a `report_reply` the fake model has nothing left to say when the report is written,
+    which the report treats as a model that cannot be used.
+    """
     async with connected(app) as mcp_client:
         engine = create_async_engine(database_url)
         sessions = async_sessionmaker(engine, expire_on_commit=False)
-        nodes = build_nodes(FakeProvider(ALL_SENSORS, PICKS), mcp_client.langchain_tools)
+        replies = [ALL_SENSORS, PICKS, *([report_reply] if report_reply else [])]
+        nodes = build_nodes(
+            FakeProvider(*replies),
+            mcp_client.langchain_tools,
+            partial(load_report_records, sessions),
+        )
         watched = Chain(sessions, nodes)
         real_execute = nodes.execute
 
@@ -137,7 +156,7 @@ async def test_an_approved_mission_completes_with_one_observation_per_assignment
         stored = await observations(chain, mission["id"])
         assert len(stored) == len(mission["plan"]["assignments"]) == 3
         assert final["report"]["observations"] == 3
-        assert final["report"]["skipped"] == []
+        assert final["report"]["skipped"] == 0
 
 
 async def test_each_observation_has_the_reading_for_its_sensor(
@@ -248,8 +267,9 @@ async def test_a_satellite_below_the_battery_limit_is_skipped_and_the_skip_is_re
         final = await approve(client, chain, mission["id"])
 
         assert final["status"] == "completed", final
-        skipped = final["report"]["skipped"]
+        skipped = final["report"]["facts"]["skipped"]
         assert skipped
+        assert final["report"]["skipped"] == len(skipped)
         assert all(item["satellite_id"] == weak for item in skipped)
         assert all("battery" in item["reason"] for item in skipped)
         stored = await observations(chain, mission["id"])
@@ -413,3 +433,73 @@ async def test_a_capture_event_matches_the_row_the_observations_route_returns(
 
         captured = [e.data["observation"] for e in later if e and e.type == "capture"]
         assert captured == listed
+
+
+class TestReport:
+    async def test_a_completed_mission_has_a_stored_report_with_facts_and_a_generated_narrative(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+
+            final = await approve(client, chain, mission["id"])
+
+            report = final["report"]
+            assert final["status"] == "completed", final
+            assert report["narrative"]["source"] == "llm"
+            assert report["narrative"]["model"] == "fake:model"
+            assert report["summary"] == report["narrative"]["summary"]
+            facts = report["facts"]
+            assert (facts["planned"], facts["captured"], facts["skipped_count"]) == (3, 3, 0)
+            assert len(facts["captures"]) == 3
+            assert {c["provenance"] for c in facts["captures"]} == {"simulated"}
+
+    async def test_the_confidence_of_each_target_is_the_formula_applied_to_stored_values(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+
+            final = await approve(client, chain, mission["id"])
+
+            stored = await observations(chain, mission["id"])
+            for target in final["report"]["facts"]["targets"]:
+                of_target = [r.confidence for r in stored if r.hotspot_id == target["hotspot_id"]]
+                assert target["captures"] == len(of_target)
+                assert target["confidence"] == combine_confidence(
+                    target["detection_confidence"], of_target
+                )
+                assert target["confidence"] >= target["detection_confidence"]
+
+    async def test_the_report_ready_event_carries_the_stored_report(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url) as chain:
+            mission = await planned(client, chain)
+            stream = follow(mission["id"], app.state.mission_events, chain.sessions)
+            await take(stream, 3)
+
+            await client.post(f"/missions/{mission['id']}/decision", json={"decision": "approve"})
+            later = await rest(stream)
+            await chain.runner.wait()
+
+            stored = (await client.get(f"/missions/{mission['id']}")).json()["report"]
+            events = [e for e in later if e and e.type == "report_ready"]
+            assert [e.data["report"] for e in events] == [stored]
+
+    async def test_a_model_that_cannot_write_gives_the_template_and_the_mission_still_completes(
+        self, client: httpx.AsyncClient, app: FastAPI, database_url: str
+    ) -> None:
+        async with open_chain(app, database_url, report_reply=None) as chain:
+            mission = await planned(client, chain)
+
+            final = await approve(client, chain, mission["id"])
+
+            narrative = final["report"]["narrative"]
+            assert final["status"] == "completed", final
+            assert narrative["source"] == "template"
+            assert narrative["model"] is None
+            assert "could not be reached" in narrative["fallback_reason"]
+            assert final["report"]["summary"].startswith(
+                "3 of 3 planned captures stored; 0 skipped."
+            )

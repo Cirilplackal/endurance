@@ -7,6 +7,8 @@ export interface Column<Row> {
   header: string;
   // Numeric columns are right-aligned so digits line up.
   align?: "left" | "right";
+  // Long text, such as a reason, wraps instead of widening the table.
+  wrap?: boolean;
   render: (row: Row) => ReactNode;
 }
 
@@ -79,7 +81,7 @@ export function DataTable<Row>({
                 {columns.map((column) => (
                   <td
                     key={column.key}
-                    className={`px-3 py-1.5 whitespace-nowrap ${column.align === "right" ? "text-right" : ""}`}
+                    className={`px-3 py-1.5 ${column.wrap ? "min-w-48 whitespace-normal" : "whitespace-nowrap"} ${column.align === "right" ? "text-right" : ""}`}
                   >
                     {column.render(row)}
                   </td>

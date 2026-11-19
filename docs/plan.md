@@ -4,7 +4,7 @@
 tools, the operator approves, the simulated satellites execute it, and every capture
 is recorded and shown on a 3D globe.
 
-**Size:** 6 sprints, 31 tasks, about 35 hours with AI-assisted development.
+**Size:** 6 sprints, 31 tasks, plus a seventh sprint for work held back, about 35 hours with AI-assisted development.
 **Dates:** Mon 16 Nov to Sun 6 Dec 2026.
 
 ## Scope
@@ -40,6 +40,7 @@ is recorded and shown on a 3D globe.
 | 4 — Mission, agents, approval | 26–29 Nov | Agents plan a mission | A mission pauses for approval, survives a restart, resumes |
 | 5 — Execution and capture view | 30 Nov–2 Dec | Missions execute | Captures appear live on the globe and in the capture panel |
 | 6 — Report, audit, demo | 3–6 Dec | Complete and demonstrable | Full run passes offline; demo recorded |
+| 7 — Planner spike and hardening | after Phase 1 | Open questions closed | The held planner spike (E5.5, #56) is finished and its decision recorded |
 
 Tasks are tracked as GitHub issues, one milestone per sprint.
 
