@@ -196,3 +196,10 @@ is not tied to the current work (tooling, environment, a library limit), it live
 - **Cause:** an entity polygon with a `CallbackProperty` hierarchy rebuilds its mesh on the main thread every frame.
 - **Fix:** build the circle once with `EllipseGeometry` at latitude 0, longitude 0 and set the primitive `modelMatrix` each frame (`lib/footprint.ts: footprintRotation`). Cost fell to 1.3 ms.
 - **Lesson:** move a mesh with a matrix; rebuild it only when its shape changes. A polyline with a callback is cheap, a polygon is not.
+
+### The dev stack ran out of storage and no mission could plan (E6.2, 2026-11-19)
+- **Symptom:** every new mission on the Docker stack failed in about 20 seconds with `No safe plan exists: every candidate pass would break a safety rule (sensor, availability, battery or storage).` Missions 36 to 41 did.
+- **Cause:** a capture adds 40 MB to a satellite and storage is never freed (contracts section 1), so after enough missions every satellite is at 100% storage and the safety check refuses all of them. `GET /fleet` showed storage 100 for all four.
+- **Fix:** none in this change. To start again, `docker compose down -v` (drops the database) or set `storage_pct = 0` and `battery_pct = 100` on the satellites in Postgres. I did not do either on the shared dev database.
+- **Lesson:** the demo (E6.5) needs a reset of the fleet, or a way to downlink storage, or it will run out after a few missions; worth a decision with the cooldown point from E5.1.
+

@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from pydantic import BaseModel
 
 from app.agents.commander import parse_objective
 from app.agents.facts import (
@@ -32,6 +33,42 @@ logger = logging.getLogger(__name__)
 ToolSource = Callable[[], Awaitable[Sequence[BaseTool]]]
 # Loads a mission's stored captures for its report; the app passes the database-backed one.
 RecordSource = Callable[[int], Awaitable[ReportRecords]]
+
+
+class CountingProvider:
+    """Wraps a provider and counts the model calls made through it, for the audit trail.
+
+    One is made per node run, so missions running together do not share a count.
+    """
+
+    def __init__(self, inner: LLMProvider) -> None:
+        self._inner = inner
+        self.calls = 0
+
+    @property
+    def name(self) -> str:
+        """The wrapped provider's name."""
+        return self._inner.name
+
+    async def generate_structured[T: BaseModel](
+        self, *, system: str, user: str, schema: type[T]
+    ) -> T:
+        """Count the call, then make it."""
+        self.calls += 1
+        return await self._inner.generate_structured(system=system, user=user, schema=schema)
+
+    def note(self, fallback: bool = False) -> dict[str, Any]:
+        """What the audit trail records for the node: the model, the calls, retry and fallback."""
+        return {
+            "model": self.name if self.calls else None,
+            "llm_calls": self.calls,
+            "retry": self.calls > 1,
+            "fallback": fallback,
+        }
+
+
+# What a node that makes no model call tells the audit trail.
+NO_MODEL: dict[str, Any] = {"model": None, "llm_calls": 0, "retry": False, "fallback": False}
 
 
 def planned_arguments(planned: dict[str, Any]) -> dict[str, Any]:
@@ -67,25 +104,31 @@ def build_nodes(
         return loaded[0]
 
     async def commander_parse(state: MissionState) -> dict[str, Any]:
+        counted = CountingProvider(provider)
         spec = await parse_objective(
-            provider,
+            counted,
             state["objective"],
             tuple(state["region_bbox"]),  # type: ignore[arg-type]
             state["priority"],  # type: ignore[arg-type]
         )
-        return {"spec": spec.model_dump(mode="json")}
+        return {"spec": spec.model_dump(mode="json"), "audit": counted.note()}
 
     async def planner_allocate(state: MissionState) -> dict[str, Any]:
         spec = MissionSpec.model_validate(state["spec"])
         facts = await gather_facts(await tools(), spec.region_bbox)
-        outcome = await plan_mission(provider, spec, facts)
+        counted = CountingProvider(provider)
+        outcome = await plan_mission(counted, spec, facts)
         logger.info(
             "mission %s planned by %s after %d model replies",
             state["mission_id"],
             outcome.plan.planner,
             outcome.attempts,
         )
-        return {"plan": outcome.plan.model_dump(mode="json"), "facts": facts_to_json(facts)}
+        return {
+            "plan": outcome.plan.model_dump(mode="json"),
+            "facts": facts_to_json(facts),
+            "audit": counted.note(fallback=outcome.plan.planner == "greedy_fallback"),
+        }
 
     async def safety_validate(state: MissionState) -> dict[str, Any]:
         spec = MissionSpec.model_validate(state["spec"])
@@ -98,7 +141,7 @@ def build_nodes(
                 "The plan failed the safety check: "
                 + "; ".join(issue.detail for issue in report.issues)
             )
-        return {"safety": report.model_dump(mode="json")}
+        return {"safety": report.model_dump(mode="json"), "audit": NO_MODEL}
 
     async def execute(state: MissionState) -> dict[str, Any]:
         plan = MissionPlan.model_validate(state["plan"])
@@ -125,22 +168,26 @@ def build_nodes(
             raise MissionFailedError(
                 f"No capture succeeded, so the mission has no observations. {skipped[0]['reason']}"
             )
-        return {"execution": {"captured": captured, "skipped": skipped}}
+        return {"execution": {"captured": captured, "skipped": skipped}, "audit": NO_MODEL}
 
     async def commander_report(state: MissionState) -> dict[str, Any]:
         assert record_source is not None  # only built when there is one
         plan = MissionPlan.model_validate(state["plan"])
         facts = facts_from_json(state["facts"])
         records = await record_source(state["mission_id"])
+        counted = CountingProvider(provider)
         report = await write_report(
-            provider,
+            counted,
             plan,
             state.get("execution") or {},
             records,
             facts.hotspots,
             {satellite.id: satellite.sensor_type for satellite in facts.satellites},
         )
-        return {"report": report.model_dump(mode="json")}
+        return {
+            "report": report.model_dump(mode="json"),
+            "audit": counted.note(fallback=report.narrative.source == "template"),
+        }
 
     defaults = GraphNodes()
     return GraphNodes(

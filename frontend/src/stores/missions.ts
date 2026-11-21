@@ -6,6 +6,7 @@ import {
   createMission,
   decideMission,
   getMission,
+  getAudit,
   getMissions,
   getObservations,
 } from "@/lib/api";
@@ -14,7 +15,13 @@ import { replayPlan } from "@/lib/mission-entities";
 import { useFleetStore } from "@/stores/fleet";
 import { useHotspotStore } from "@/stores/hotspots";
 import { SPEED_OPTIONS, useSimClockStore } from "@/stores/sim-clock";
-import type { CreateMissionBody, Mission, MissionEvent, Observation } from "@/types/mission";
+import type {
+  AuditEvent,
+  CreateMissionBody,
+  Mission,
+  MissionEvent,
+  Observation,
+} from "@/types/mission";
 
 interface MissionState {
   // Newest first; null until the first successful load.
@@ -22,6 +29,8 @@ interface MissionState {
   openId: number | null;
   // The captures of each mission, in time order, by mission ID.
   observations: Record<number, Observation[]>;
+  // The audit trail of each mission, in the order it happened, by mission ID.
+  audit: Record<number, AuditEvent[]>;
   // The events of each mission as they arrived, without repeats, by mission ID.
   events: Record<number, MissionEvent[]>;
   // The capture chosen in the table; its hotspot and satellite are selected on the globe.
@@ -39,6 +48,8 @@ interface MissionState {
   loadList: () => Promise<void>;
   open: (id: number | null) => void;
   refreshOpen: () => Promise<void>;
+  /** Reads the open mission's audit trail again; steps and calls arrive faster than statuses. */
+  refreshAudit: () => Promise<void>;
   setStreaming: (streaming: boolean) => void;
   /** Sets the display clock to just before the open mission's first capture and plays on. */
   startReplay: () => void;
@@ -70,6 +81,8 @@ const MAX_EVENTS = 500;
 // Whether a refresh of the open mission is running, and whether another was asked for meanwhile.
 let refreshing = false;
 let refreshQueued = false;
+let auditRefreshing = false;
+let auditRefreshQueued = false;
 
 /** One line for an API failure: the backend message, or a generic one when it is down. */
 function describe(error: unknown, fallback: string): string {
@@ -83,6 +96,7 @@ export const useMissionStore = create<MissionState>((set, get) => ({
   missions: null,
   openId: null,
   observations: {},
+  audit: {},
   events: {},
   selectedCaptureId: null,
   replayId: null,
@@ -120,10 +134,15 @@ export const useMissionStore = create<MissionState>((set, get) => ({
     if (id === null) return;
     refreshing = true;
     try {
-      const [mission, captures] = await Promise.all([getMission(id), getObservations(id)]);
+      const [mission, captures, trail] = await Promise.all([
+        getMission(id),
+        getObservations(id),
+        getAudit(id),
+      ]);
       set((state) => ({
         missions: upsertMission(state.missions, mission),
         observations: { ...state.observations, [id]: captures.observations },
+        audit: { ...state.audit, [id]: trail.events },
         error: null,
       }));
     } catch (error) {
@@ -133,6 +152,29 @@ export const useMissionStore = create<MissionState>((set, get) => ({
       if (refreshQueued) {
         refreshQueued = false;
         void get().refreshOpen();
+      }
+    }
+  },
+
+  async refreshAudit() {
+    // Same rule as `refreshOpen`: one read at a time, and one more if asked meanwhile.
+    if (auditRefreshing) {
+      auditRefreshQueued = true;
+      return;
+    }
+    const id = get().openId;
+    if (id === null) return;
+    auditRefreshing = true;
+    try {
+      const trail = await getAudit(id);
+      set((state) => ({ audit: { ...state.audit, [id]: trail.events } }));
+    } catch {
+      // The trail is evidence, not state; the next refresh tries again.
+    } finally {
+      auditRefreshing = false;
+      if (auditRefreshQueued) {
+        auditRefreshQueued = false;
+        void get().refreshAudit();
       }
     }
   },
@@ -191,6 +233,11 @@ export const useMissionStore = create<MissionState>((set, get) => ({
           [missionId]: upsertObservation(state.observations[missionId] ?? [], capture),
         },
       }));
+      return;
+    }
+    // A step or a tool call changes nothing on the row, but the audit trail has a new line.
+    if (missionId === get().openId && (event.type === "agent_step" || event.type === "tool_call")) {
+      void get().refreshAudit();
       return;
     }
     // The events that change what the mission row says: read the row, which also has the fields

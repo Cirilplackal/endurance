@@ -1,7 +1,7 @@
 // Unit tests for the timeline text of mission events and the keys that drop repeats.
 import { describe, expect, it } from "vitest";
 
-import { describeEvent, eventKey, formatEventTime } from "./mission-events";
+import { describeEvent, eventKey, formatAuditTime, formatEventTime } from "./mission-events";
 import { makeObservation, makePlan, PASSED } from "./mission-factory";
 import type { MissionEvent } from "@/types/mission";
 
@@ -114,5 +114,15 @@ describe("eventKey", () => {
       data: { agent: "x", step: "s", summary: "", duration_ms: 1 },
     });
     expect(eventKey(step("2026-11-17T17:36:15Z"))).not.toBe(eventKey(step("2026-11-17T17:36:16Z")));
+  });
+});
+
+describe("formatAuditTime", () => {
+  it("is the UTC time of day to the millisecond with a Z", () => {
+    expect(formatAuditTime("2026-11-19T12:00:05.123456Z")).toBe("12:00:05.123Z");
+  });
+
+  it("returns text that is not a time unchanged", () => {
+    expect(formatAuditTime("soon")).toBe("soon");
   });
 });

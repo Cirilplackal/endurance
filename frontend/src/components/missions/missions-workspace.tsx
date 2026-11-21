@@ -18,6 +18,7 @@ import { selectOpenMission, useMissionStore } from "@/stores/missions";
 import { ApprovalBar } from "./approval-bar";
 import { MissionDetail } from "./mission-detail";
 import { MissionForm } from "./mission-form";
+import { MissionAudit } from "./mission-audit";
 import { MissionList } from "./mission-list";
 import { MissionTimeline } from "./mission-timeline";
 
@@ -37,6 +38,7 @@ export function MissionsWorkspace() {
   const mission = useMissionStore(selectOpenMission);
   const captures = useMissionStore((state) => (state.openId === null ? undefined : state.observations[state.openId]));
   const events = useMissionStore((state) => (state.openId === null ? undefined : state.events[state.openId]));
+  const audit = useMissionStore((state) => (state.openId === null ? undefined : state.audit[state.openId]));
   const selectedCaptureId = useMissionStore((state) => state.selectedCaptureId);
   const selectCapture = useMissionStore((state) => state.selectCapture);
   const satellites = useFleetStore((state) => state.fleet?.satellites);
@@ -88,6 +90,7 @@ export function MissionsWorkspace() {
                   onSelect={selectCapture}
                 />
                 <MissionTimeline events={events ?? []} />
+                <MissionAudit events={audit ?? []} />
               </div>
             </>
           ) : (

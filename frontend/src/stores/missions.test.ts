@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { makeMission, makeObservation } from "@/lib/mission-factory";
+import { makeAuditEvent, makeMission, makeObservation } from "@/lib/mission-factory";
 
 import {
   replayClockMin,
@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   createMission: vi.fn(),
   decideMission: vi.fn(),
   getObservations: vi.fn(),
+  getAudit: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -34,6 +35,7 @@ const BODY = { objective: "Watch.", region_bbox: [0, 0, 1, 1] as [number, number
 beforeEach(() => {
   Object.values(api).forEach((mock) => mock.mockReset());
   api.getObservations.mockResolvedValue({ observations: [] });
+  api.getAudit.mockResolvedValue({ events: [] });
   useMissionStore.setState({
     missions: null,
     openId: null,
@@ -491,5 +493,75 @@ describe("selectCapture", () => {
     useMissionStore.getState().open(8);
 
     expect(useMissionStore.getState().selectedCaptureId).toBe(5);
+  });
+});
+
+
+describe("the audit trail", () => {
+  const at = "2026-11-17T12:00:00Z";
+
+  beforeEach(() => {
+    useMissionStore.setState({ missions: [makeMission({ id: 8 })], openId: 8, audit: {} });
+    api.getMission.mockResolvedValue(makeMission({ id: 8 }));
+  });
+
+  it("is read together with the mission and its captures", async () => {
+    api.getAudit.mockResolvedValue({ events: [makeAuditEvent({ id: 4 })] });
+
+    await useMissionStore.getState().refreshOpen();
+
+    expect(useMissionStore.getState().audit[8].map((e) => e.id)).toEqual([4]);
+  });
+
+  it("is read again, and the mission is not, when an agent step or a tool call arrives", async () => {
+    api.getAudit.mockResolvedValue({ events: [makeAuditEvent({ id: 4 })] });
+
+    useMissionStore.getState().applyEvent(8, {
+      type: "agent_step",
+      at,
+      data: { agent: "planner", step: "planner_allocate", summary: "x", duration_ms: 1 },
+    });
+    useMissionStore.getState().applyEvent(8, {
+      type: "tool_call",
+      at,
+      data: { tool: "find_passes", arguments: "{}", duration_ms: 1, outcome: "ok" },
+    });
+
+    await vi.waitFor(() => expect(useMissionStore.getState().audit[8]).toHaveLength(1));
+    expect(api.getMission).not.toHaveBeenCalled();
+  });
+
+  it("is read one at a time, and once more if asked meanwhile", async () => {
+    let release: () => void = () => {};
+    api.getAudit.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve({ events: [] }))),
+    );
+    api.getAudit.mockResolvedValue({ events: [] });
+
+    const first = useMissionStore.getState().refreshAudit();
+    void useMissionStore.getState().refreshAudit();
+    void useMissionStore.getState().refreshAudit();
+    release();
+    await first;
+    await vi.waitFor(() => expect(api.getAudit).toHaveBeenCalledTimes(2));
+
+    expect(api.getAudit).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what it had when a read fails, and does not raise", async () => {
+    useMissionStore.setState({ audit: { 8: [makeAuditEvent({ id: 1 })] } });
+    api.getAudit.mockRejectedValue(new Error("down"));
+
+    await expect(useMissionStore.getState().refreshAudit()).resolves.toBeUndefined();
+
+    expect(useMissionStore.getState().audit[8]).toHaveLength(1);
+  });
+
+  it("does nothing without an open mission", async () => {
+    useMissionStore.setState({ openId: null });
+
+    await useMissionStore.getState().refreshAudit();
+
+    expect(api.getAudit).not.toHaveBeenCalled();
   });
 });

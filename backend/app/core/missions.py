@@ -3,6 +3,7 @@
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.services.audit import AuditLog
 from app.services.mission_events import MissionEvents
 from app.services.mission_runner import MissionRunner
 
@@ -17,6 +18,12 @@ def get_mission_events(request: Request) -> MissionEvents:
     """FastAPI dependency: the in-process event channel created at startup."""
     events: MissionEvents = request.app.state.mission_events
     return events
+
+
+def get_audit_log(request: Request) -> AuditLog | None:
+    """FastAPI dependency: the audit log created at startup, if the app has one."""
+    audit: AuditLog | None = getattr(request.app.state, "audit_log", None)
+    return audit
 
 
 def get_session_factory(request: Request) -> async_sessionmaker[AsyncSession]:

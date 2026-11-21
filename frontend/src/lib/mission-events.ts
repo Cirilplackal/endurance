@@ -28,6 +28,13 @@ export function formatEventTime(iso: string): string {
   return `${date.toISOString().slice(11, 19)}Z`;
 }
 
+/** Returns `hh:mm:ss.mmmZ` (UTC) for an ISO 8601 time, or the text itself if it is not a time. */
+export function formatAuditTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${date.toISOString().slice(11, 23)}Z`;
+}
+
 /** Returns a duration in milliseconds as `240 ms`, or `12.1 s` from one second up. */
 function duration(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
