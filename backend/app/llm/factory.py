@@ -3,12 +3,15 @@
 from collections.abc import Callable
 
 from app.core.config import Settings
+from app.llm.fake import FakeProvider
 from app.llm.ollama import OllamaProvider
 from app.llm.provider import LLMProvider
 
 # Add a provider here; callers and agents stay unchanged.
 PROVIDERS: dict[str, Callable[[Settings], LLMProvider]] = {
     "ollama": OllamaProvider.from_settings,
+    # Deterministic answers with no model: end-to-end tests and demos without Ollama.
+    "fake": FakeProvider.from_settings,
 }
 
 

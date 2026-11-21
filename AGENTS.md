@@ -97,6 +97,7 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | Backend tests (integration tests need Postgres; set `TEST_DATABASE_URL` if it is not on `localhost:5432`) | `cd backend` then `uv run pytest` |
 | Backend lint, format check, types | `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app scripts tests` |
 | Backend tests that need Ollama | `cd backend` then `uv run pytest -m llm` |
+| Backend end-to-end tests only (whole missions on synthetic data, network blocked; part of `uv run pytest` and CI) | `cd backend` then `uv run pytest tests/e2e` |
 | Regenerate the orbit parity fixture after changing the orbit formula or fleet | `cd backend` then `uv run python -m scripts.orbit_parity` |
 | Call all 5 MCP tools against the running stack and print pass or fail for each | `cd backend` then `uv run python -m scripts.mcp_smoke` |
 | Structured-output spike (needs Ollama) | `cd backend` then `uv run python -m scripts.llm_spike` |
@@ -105,5 +106,6 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
 | Copy the globe's static files into `frontend/public/` (`dev` and `build` do it first) | `pnpm --dir frontend assets` |
 | Frontend checks | `cd frontend` then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| Browser test of the mission flow, before a demo (start the stack with `LLM_PROVIDER=fake` first; `PLAYWRIGHT_CHANNEL=chrome` uses an installed Chrome, otherwise run `pnpm exec playwright install chromium` once) | `cd frontend` then `pnpm test:e2e` |
 
-Ollama is not part of Compose. Start it on the host (`ollama serve`) and pull the model once with `ollama pull qwen3:4b`.
+Ollama is not part of Compose. Start it on the host (`ollama serve`) and pull the model once with `ollama pull qwen3:4b`. To run without it, set `LLM_PROVIDER=fake` in `.env`: the agents get fixed, sensible answers and the whole flow works offline.

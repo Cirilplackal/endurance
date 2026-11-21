@@ -89,3 +89,10 @@ Three lines per working day: done, next, blocked.
 - Issue: every satellite on the dev stack is at 100% storage (storage is never freed), so no new mission can plan: missions 36 to 41 failed with "No safe plan exists". The proof is from a failed mission and from the real-chain tests. See `docs/troubleshootings.md`.
 - Next: E6.3 end-to-end tests, approve and reject paths (#50).
 - Blocked: branch protection on `master`, as above.
+
+## 2026-11-21
+- Done: E6.3 end-to-end tests (#50). `app/llm/fake.py`, a deterministic model stand-in selected with `LLM_PROVIDER=fake` (it answers each agent schema by its fields: sensors from words in the objective, the first three listed passes, a narrative with no numbers). Four backend scenarios in `backend/tests/e2e/` on real Postgres, the in-process MCP server and synthetic hotspots, with outbound connections blocked: approve, reject, a backend rebuilt while the mission waits for approval, and the greedy fallback after two bad replies. They run in about 4 s and are part of CI's `pytest`. `frontend/e2e/mission-flow.spec.ts` (Playwright, `pnpm test:e2e`) drives the same flow in Chrome against the stack; it passed locally in 18 s. Backend coverage 99%; `simulation/` and the safety checks 100%.
+- Issue: the first approve scenario passed even with the fake model broken, because a bad plan silently falls back to the greedy planner and still completes. Fixed by asserting `planner == "llm"`; a fake that picks an unknown pass now fails the test. Each scenario was checked the same way (empty region, wiped checkpoint) to make sure it fails when its behaviour breaks.
+- Issue: confirmed again the open point from E5.1 and E6.1. Mission 2 of the local run planned PGS-03 over hotspot 2 inside the 30 minute cooldown left by mission 1 a minute earlier; safety passed the plan and execution skipped the capture. The safety check does not see other missions' captures. The browser test asserts only that captures appear, so it stays stable however many missions ran before it. Left for sprint 7.
+- Next: E6.4 README, architecture diagram and fresh-clone check (#51).
+- Blocked: branch protection on `master`, as above.
