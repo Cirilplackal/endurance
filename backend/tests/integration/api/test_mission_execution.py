@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.agents.nodes import build_nodes
 from app.agents.report import combine_confidence
 from app.core.missions import get_mission_runner
+from app.llm.provider import LLMProvider
 from app.mcp.client import CallRecord
 from app.models import Mission, Observation, Satellite
 from app.orchestration.checkpointer import MissionCheckpointer
@@ -78,11 +79,13 @@ async def open_chain(
     database_url: str,
     report_reply: str | None = REPORT_REPLY,
     audit: AuditLog | None = None,
+    provider: LLMProvider | None = None,
 ) -> AsyncIterator[Chain]:
     """The chain for one test. Not a fixture: the MCP session must open and close in one task.
 
     Without a `report_reply` the fake model has nothing left to say when the report is written,
-    which the report treats as a model that cannot be used.
+    which the report treats as a model that cannot be used. A `provider` replaces the scripted
+    replies altogether.
     """
     calls: list[CallRecord] = []
     if audit is not None:
@@ -100,7 +103,7 @@ async def open_chain(
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         replies = [ALL_SENSORS, PICKS, *([report_reply] if report_reply else [])]
         nodes = build_nodes(
-            FakeProvider(*replies),
+            provider or FakeProvider(*replies),
             mcp_client.langchain_tools,
             partial(load_report_records, sessions),
         )

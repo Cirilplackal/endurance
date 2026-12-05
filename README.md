@@ -7,7 +7,7 @@ simulated satellites to detect and monitor wildfires, under human supervision.
 > telemetry and observations are simulated. It does not control real spacecraft.
 
 ## Status
-Phase 1 is in progress: sprint 4 of 6 is complete. Scope and sprint goals are in
+Phase 1 is in progress: sprints 1 to 5 are complete and sprint 6 is under way. Scope and sprint goals are in
 `docs/plan.md`; current work is in the [issues](../../issues).
 
 | Sprint | Goal | Status |
@@ -17,7 +17,7 @@ Phase 1 is in progress: sprint 4 of 6 is complete. Scope and sprint goals are in
 | 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Done |
 | 4 — Mission, agents and approval | Agents plan a mission and wait for approval | Done |
 | 5 — Execution and capture view | Approved missions execute; captures are shown live | Done, except the planner spike held for sprint 7 (E5.5) |
-| 6 — Report, audit and demo | Mission report, audit trail and demo | In progress (E6.1 report and E6.2 audit trail done) |
+| 6 — Report, audit and demo | Mission report, audit trail and demo | In progress (E6.1 report, E6.2 audit trail and E6.3 end-to-end tests done) |
 | 7 — Planner spike and hardening | The held planner spike (E5.5) | Planned |
 
 ### What works today
@@ -38,9 +38,10 @@ Phase 1 is in progress: sprint 4 of 6 is complete. Scope and sprint goals are in
 - **Mission report:** a Report panel on a finished mission: the result line, Targets (position, detection and combined confidence, captures, source), Satellites used and Skipped captures (with the reason) as tables, then the Narrative below, tagged "Generated" (with the model named) or "Template" (with why). Every row carries its origin: NASA FIRMS for real hotspots, "Simulated" for the simulation. Missions reported before E6.1 show their one-line report. Screenshots in `docs/screenshots/e6-1-mission-report/`.
 - **Capture table, inspector and timeline:** below the globe on the Missions page, a Captures table lists every capture of the open mission in time order (sim time, asset, target, reading with its unit, confidence, source `Simulated`) and grows as captures arrive; before execution it is one line of text. Choosing a row selects that capture's asset and hotspot on the globe, keeps its capture line, stops the sim clock at the capture time and opens the capture in the inspector column on the right (every stored value, with a Simulated tag). A Timeline panel lists the mission events (status changes, agent steps, tool calls, plan, captures, report) with UTC timestamps. Screenshots in `docs/screenshots/e5-4-capture-panel/`.
 - **Mission workflow:** a LangGraph graph with an approval pause, checkpointed in PostgreSQL. The Commander turns an objective into the sensors it needs, and the Planner reads the fleet, hotspots and passes through MCP tools and chooses observations from a numbered list of candidate passes. Every plan passes a deterministic safety check before an operator sees it; if the model reply is bad twice, a rule-based planner takes over and the plan says so. A mission runs to `awaiting_approval` and waits; approving continues the run, rejecting ends it, and a restart loses nothing. Approving a plan executes it: the assigned satellites become `tasked`, each capture is stored in the `observations` table at its planned sim time through the `simulate_observation` MCP tool (battery and storage charged, recharge applied between captures, a capture that fails its check skipped and recorded), and the satellites are released at the end. A finished mission gets a report: the facts (targets with a combined confidence, satellites used, skipped captures with their reasons) are assembled in Python from stored data, and one model call writes a short summary and follow-ups from those facts only. A reply that contains a number the facts do not contain is rejected, and if the model fails a plain template is written and the report says so. `uv run python -m scripts.planner_eval` plans 10 objectives with the local model (needs Ollama).
-- **CI:** lint, type checks, tests and a production build on every push.
+- **End-to-end tests:** four whole-mission scenarios run on real PostgreSQL, the in-process MCP server and synthetic hotspots, with the network blocked: approve (objective to report and audit trail), reject (nothing executes), a backend rebuilt while the mission waits for approval, and the rule-based fallback after two bad model replies. A Playwright test drives the same flow in the browser. Both use `LLM_PROVIDER=fake`, a model stand-in with fixed answers, which also lets the whole app run without Ollama. Screenshots in `docs/screenshots/e6-3-e2e-tests/`.
+- **CI:** lint, type checks, tests (end-to-end included) and a production build on every push.
 
-Not built yet: the end-to-end tests, the architecture write-up and the demo (Sprint 6), and the planner spike (sprint 7).
+Not built yet: the architecture write-up and the demo (Sprint 6), and the planner spike (sprint 7).
 
 ## Stack
 Next.js 16 on Node.js 26 LTS, TypeScript, Tailwind CSS 4, CesiumJS with Resium · Python 3.14, FastAPI,
@@ -70,7 +71,7 @@ Needs Docker, Node.js 26 (`.nvmrc`) with pnpm, uv, and Ollama running on the hos
 3. Check the stack: `curl http://localhost:8000/health` returns `{"db":"ok","ollama":"ok"}`.
 4. Start the frontend: `pnpm --dir frontend install`, then `pnpm --dir frontend dev`, and open `http://localhost:3000`. `dev` and `build` first copy the globe's static files into `frontend/public/`; the globe needs a browser with WebGL.
 
-Test and lint commands are listed in `AGENTS.md`.
+Test and lint commands are listed in `AGENTS.md`. To try the app without Ollama, set `LLM_PROVIDER=fake` in `.env`.
 
 ## Continuous integration
 Every push runs `.github/workflows/ci.yml` on GitHub Actions. It has two jobs, each capped at 5 minutes:

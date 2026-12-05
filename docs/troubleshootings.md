@@ -203,3 +203,9 @@ is not tied to the current work (tooling, environment, a library limit), it live
 - **Fix:** none in this change. To start again, `docker compose down -v` (drops the database) or set `storage_pct = 0` and `battery_pct = 100` on the satellites in Postgres. I did not do either on the shared dev database.
 - **Lesson:** the demo (E6.5) needs a reset of the fleet, or a way to downlink storage, or it will run out after a few missions; worth a decision with the cooldown point from E5.1.
 
+
+## Playwright without a browser download
+- **Symptom:** `pnpm exec playwright install chromium` needs to download a browser, which a restricted network may block.
+- **Cause:** Playwright uses its own browser builds by default.
+- **Fix:** with Chrome installed, set `PLAYWRIGHT_CHANNEL=chrome`; `frontend/playwright.config.ts` passes it to Playwright as the browser channel.
+- **Lesson:** keep the browser choice in an environment variable, so the same test runs on a laptop, in a sandbox and in CI.
