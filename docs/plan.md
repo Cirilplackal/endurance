@@ -64,11 +64,33 @@ regions), audit view (keep the table and API only), report styling.
 
 ## Phase 1 is finished when
 
-1. A mission can be created from the UI with an objective and a region.
-2. Three agent roles run in LangGraph and use MCP tools through LangChain.
-3. Safety checks are deterministic and block an invalid plan.
-4. The workflow pauses for approval and survives a restart.
-5. Approved missions execute and produce capture records.
-6. The globe shows satellites, orbits, hotspots, footprints and captures.
-7. A report and an audit trail exist for every mission.
-8. All of it works offline on synthetic data.
+Checked on 2026-12-12. Two points hold with a limit, stated under them.
+
+- [x] **1.** A mission can be created from the UI with an objective and a region.
+  Proof: [demo](demo.md), [`mission-form.test.tsx`](../frontend/src/components/missions/mission-form.test.tsx),
+  [browser test](../frontend/e2e/mission-flow.spec.ts).
+- [x] **2.** Three agent roles run in LangGraph and use MCP tools through LangChain.
+  Proof: [the graph](../backend/app/orchestration/graph.py), [the nodes](../backend/app/agents/nodes.py),
+  [approve scenario](../backend/tests/e2e/test_mission_approve.py).
+  Limit: the Planner and the execute step call the tools; the Commander and the Safety step call
+  none, by design.
+- [x] **3.** Safety checks are deterministic and block an invalid plan.
+  Proof: [`safety.py`](../backend/app/agents/safety.py), [`test_safety.py`](../backend/tests/unit/agents/test_safety.py).
+  The check does not see other missions' captures ([#69](https://github.com/Cirilplackal/endurance/issues/69));
+  execution refuses those.
+- [x] **4.** The workflow pauses for approval and survives a restart.
+  Proof: [restart scenario](../backend/tests/e2e/test_mission_restart.py).
+- [x] **5.** Approved missions execute and produce capture records.
+  Proof: [approve](../backend/tests/e2e/test_mission_approve.py) and [reject](../backend/tests/e2e/test_mission_reject.py)
+  scenarios, [capture table](screenshots/e5-4-capture-panel/01-selected-capture.jpg).
+- [x] **6.** The globe shows satellites, orbits, hotspots, footprints and captures.
+  Proof: [globe](screenshots/readme/globe.jpg), [footprint in a replay](screenshots/e5-3-globe-replay/02-replay-at-capture-footprint.jpg),
+  [recording](demo/endurance-demo-synthetic.mp4).
+- [x] **7.** A report and an audit trail exist for every mission.
+  Proof: [report](screenshots/readme/report.jpg), [audit trail](screenshots/e6-2-audit-trail/02-failed-mission-trail.jpg),
+  [approve scenario](../backend/tests/e2e/test_mission_approve.py).
+  Limit: every mission has an audit trail, but only a completed mission has a report; a rejected or
+  failed mission has none.
+- [x] **8.** All of it works offline on synthetic data.
+  Proof: [network-blocked scenarios](../backend/tests/e2e/test_no_network.py) with the fake model; with
+  the real model, Ollama runs on the same machine. Container images and the model are downloaded once.
