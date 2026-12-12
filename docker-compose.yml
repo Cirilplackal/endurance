@@ -9,8 +9,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-endurance}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
       POSTGRES_DB: ${POSTGRES_DB:-endurance}
+    # Set POSTGRES_PORT in .env if another PostgreSQL already uses 5432 on this machine. The
+    # backend container reaches the database on 5432 inside the network either way.
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:

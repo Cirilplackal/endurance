@@ -209,3 +209,16 @@ is not tied to the current work (tooling, environment, a library limit), it live
 - **Cause:** Playwright uses its own browser builds by default.
 - **Fix:** with Chrome installed, set `PLAYWRIGHT_CHANNEL=chrome`; `frontend/playwright.config.ts` passes it to Playwright as the browser channel.
 - **Lesson:** keep the browser choice in an environment variable, so the same test runs on a laptop, in a sandbox and in CI.
+
+### Docker Desktop crashed on start over a stale socket (E6.4, 2026-12-12)
+- **Symptom:** `docker info` could not reach the engine; Docker Desktop showed an error and closed. Its backend log said `initializing Secrets Engine: ... rename ...docker-secrets-engine/engine.sock ...engine.sock.stale: The file cannot be accessed by the system`.
+- **Cause:** a socket file left behind when Docker last stopped uncleanly (exit status `0x40010004` in the log).
+- **Fix:** starting Docker Desktop a second time worked. If it keeps failing, quit Docker Desktop and remove that `engine.sock` file (or restart Windows).
+- **Lesson:** read `%LOCALAPPDATA%\Docker\log\host\com.docker.backend.exe.log` before assuming the engine is just slow.
+
+### Another PostgreSQL on port 5432 takes the stack's host connections (E6.4, 2026-12-12)
+- **Symptom:** the stack was healthy, but connecting to `localhost:5432` with the stack's password gave `password authentication failed for user "endurance"`.
+- **Cause:** a PostgreSQL 16 Windows service was also listening on 5432. Docker published its port without an error, and host connections went to the other server.
+- **Fix:** set `POSTGRES_PORT` in `.env` to a free port and `TEST_DATABASE_URL` to match.
+- **Lesson:** a container that starts is not proof that its port is the one answering.
+
