@@ -106,6 +106,8 @@ Run from the repository root unless a directory is given. Copy `.env.example` to
 | MCP server tests and checks | `cd mcp-servers/satellite-ops` then `uv run pytest`, `uv run ruff check .`, `uv run mypy server.py tests` |
 | Copy the globe's static files into `frontend/public/` (`dev` and `build` do it first) | `pnpm --dir frontend assets` |
 | Frontend checks | `cd frontend` then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| Record the demo video (stack on an empty database and frontend running, installed Chrome) | `cd frontend` then `node scripts/record-demo.mjs <out.mp4> "<region>" "<objective>"` |
+| Production build served at `localhost:3000`, for a demo without the development badge | `cd frontend` then `pnpm build`, `pnpm start` |
 | Browser test of the mission flow, before a demo (start the stack with `LLM_PROVIDER=fake` first; `PLAYWRIGHT_CHANNEL=chrome` uses an installed Chrome, otherwise run `pnpm exec playwright install chromium` once) | `cd frontend` then `pnpm test:e2e` |
 
 Ollama is not part of Compose. Start it on the host (`ollama serve`) and pull the model once with `ollama pull qwen3:4b`. To run without it, set `LLM_PROVIDER=fake` in `.env`: the agents get fixed, sensible answers and the whole flow works offline.

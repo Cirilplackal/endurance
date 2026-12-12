@@ -105,4 +105,13 @@ Three lines per working day: done, next, blocked.
 - Issue: Docker Desktop crashed on its first start after two weeks. See `docs/troubleshootings.md`.
 - Next: E6.5 demo recording and next-phase backlog (#52).
 - Blocked: branch protection on `master`, as above.
+- Done: E6.5 demo and backlog (#52): `docs/demo.md` (a two minute script), two recordings in `docs/demo/` (synthetic 108 s, live FIRMS 95 s, both under 3 MB), `frontend/scripts/record-demo.mjs` to record them again, `docs/backlog.md`, the top five items as issues #68 to #72 labelled `backlog`, the eight Phase 1 points ticked with proof in `docs/plan.md`, and the finished sprint milestones closed.
+- Issue: no screen recorder, ffmpeg or Playwright browser on this machine. Fixed by driving the installed Chrome, keeping the DevTools screencast frames and encoding them to H.264 in the same browser with `MediaRecorder`, so nothing had to be installed.
+- Issue: the main checkout had not installed `@playwright/test` (added in E6.3), so `pnpm build` failed its type check. Fixed with `pnpm install --frozen-lockfile`.
+- Issue: on live data the Overview opens facing the Americas while the December fires were in Africa, so the FIRMS recording shows few fires in its first nine seconds. The script tells the presenter to drag the globe; the recorder does not.
+
+### Phase 1 retrospective
+- **Keep:** one ticket per branch and pull request, each with real proof; safety and figures checked by plain code, with the model choosing from lists the code built; end-to-end tests on a real database and MCP server with only the model faked; writing down every bottleneck when it happens.
+- **Change:** model what runs out (storage, cooldown) at planning time, not only at execution; try a second and tenth mission early, not only the first; check the whole flow on a fresh clone well before the last sprint; look at visual work in a visible window while building it.
+- Next: the backlog in `docs/backlog.md`, starting with #68; the planner spike (#56) is in sprint 7.
 

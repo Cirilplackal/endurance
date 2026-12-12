@@ -16,6 +16,8 @@ figure traceable to its source.
 
 ![The report of a completed mission](docs/screenshots/readme/report.jpg)
 
+**Watch one mission in two minutes:** [synthetic data](docs/demo/endurance-demo-synthetic.mp4) or [live NASA FIRMS data](docs/demo/endurance-demo-firms.mp4). The script is in [`docs/demo.md`](docs/demo.md).
+
 ## What it does
 - **Globe:** four satellites on their orbits, fire hotspots, sensor footprints, a sim clock with
   speeds and replay of a mission's captures.
@@ -128,8 +130,9 @@ Stop the stack with `docker compose down`; add `-v` to drop the database and sta
 - **One backend process.** Live events are held in memory.
 - **`"ollama": "ok"` means Ollama answers**, not that the model has been pulled.
 - **Fires in one area overlap** on the globe, so observed (filled) squares can be hard to pick out.
-- **Not finished:** the planner spike on tool calling and thinking mode (E5.5) is held for sprint 7,
-  and the demo recording (E6.5) is still to do.
+- **Not finished:** the planner spike on tool calling and thinking mode (E5.5) is held for sprint 7.
+
+What comes next, in order, is in [`docs/backlog.md`](docs/backlog.md).
 
 ## Tests and checks
 Run the backend ones in `backend/`, the frontend ones in `frontend/`. Integration tests need
@@ -178,7 +181,7 @@ docs/             contracts, design system, architecture, plan, log, decisions, 
 | OBLIVION (OBL-04) | Weather |
 
 ## Status
-Phase 1 is feature complete. Scope and sprint goals are in [`docs/plan.md`](docs/plan.md).
+Phase 1 is complete. Scope and sprint goals are in [`docs/plan.md`](docs/plan.md).
 
 | Sprint | Goal | Status |
 |---|---|---|
@@ -187,14 +190,15 @@ Phase 1 is feature complete. Scope and sprint goals are in [`docs/plan.md`](docs
 | 3 — MCP and wildfire data | Agent tools and wildfire hotspots | Done |
 | 4 — Mission, agents and approval | Agents plan a mission and wait for approval | Done |
 | 5 — Execution and capture view | Approved missions execute; captures are shown live | Done, except the planner spike (E5.5) |
-| 6 — Report, audit and demo | Mission report, audit trail and demo | Done, except the demo recording (E6.5) |
+| 6 — Report, audit and demo | Mission report, audit trail and demo | Done |
 | 7 — Planner spike and hardening | The held planner spike (E5.5) | Planned |
 
 ## Documentation
 - [`docs/architecture.md`](docs/architecture.md): components, data flow, agent workflow, hard rules
 - [`docs/contracts.md`](docs/contracts.md): data model, API, MCP tools, events
 - [`docs/design-system.md`](docs/design-system.md): UI design system
-- [`docs/plan.md`](docs/plan.md): Phase 1 plan
+- [`docs/plan.md`](docs/plan.md): Phase 1 plan and its finish points, with proof
+- [`docs/demo.md`](docs/demo.md) and [`docs/backlog.md`](docs/backlog.md): the demo, and what is next
 - [`docs/decisions/`](docs/decisions/): one note per spike or structural choice
 - [`docs/log.md`](docs/log.md) and [`docs/troubleshootings.md`](docs/troubleshootings.md): what
   happened, what broke and how it was fixed
