@@ -96,3 +96,13 @@ Three lines per working day: done, next, blocked.
 - Issue: confirmed again the open point from E5.1 and E6.1. Mission 2 of the local run planned PGS-03 over hotspot 2 inside the 30 minute cooldown left by mission 1 a minute earlier; safety passed the plan and execution skipped the capture. The safety check does not see other missions' captures. The browser test asserts only that captures appear, so it stays stable however many missions ran before it. Left for sprint 7.
 - Next: E6.4 README, architecture diagram and fresh-clone check (#51).
 - Blocked: branch protection on `master`, as above.
+
+## 2026-12-12
+- Done: E6.4 README, architecture and fresh-clone check (#51): README rewritten (what it is, screenshots, features, architecture diagram, quick start, one mission walkthrough, hard rules, known limits), `docs/architecture.md` with four Mermaid diagrams and the place each hard rule is enforced, screenshots in `docs/screenshots/readme/`. Cloned master into an empty folder, followed the README with the real Qwen3 4B model: mission 1 completed, 10 of 10 captures, a generated report and 23 audit events.
+- Issue: the README did not say to pull the model, its health example lacked `"mcp":"ok"`, and it did not say Ollama must be running. Fixed in the quick start.
+- Issue: another PostgreSQL on this machine holds port 5432; the stack still started, but `localhost:5432` reached the other server, so backend tests on a fresh clone would fail with a password error. Fixed by making the host port `POSTGRES_PORT` (default 5432) in `docker-compose.yml` and `.env.example`; checked with 5442.
+- Issue: the fresh-clone check ran on Node 24.16 (26 is not installed here). CI builds with `.nvmrc` 26.
+- Issue: Docker Desktop crashed on its first start after two weeks. See `docs/troubleshootings.md`.
+- Next: E6.5 demo recording and next-phase backlog (#52).
+- Blocked: branch protection on `master`, as above.
+
